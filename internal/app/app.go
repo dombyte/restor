@@ -136,13 +136,15 @@ func hostName(r config.Repository, hostname func() (string, error)) (string, err
 	return h, nil
 }
 
-// Run checks the restic version, then runs one backup cycle.
+// Run checks the restic version, then runs one backup cycle. Without a usable restic the
+// manager only recovers stopped services and reports the failure.
 func (a *App) Run(ctx context.Context) error {
 	if len(a.plan.Jobs) == 0 {
 		return ErrNoJobs
 	}
 	logJobs(a.log, a.plan.Jobs)
 	if err := a.checkRestic(ctx); err != nil {
+		a.manager.Abort(ctx, err)
 		return err
 	}
 	return a.manager.Run(ctx)

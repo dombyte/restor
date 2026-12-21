@@ -165,3 +165,21 @@ func TestRunJob_KeepsServicesLeftStopped(t *testing.T) {
 	require.NoError(t, errOf(f.manager(t, Settings{}).runJob(context.Background(), j)))
 	assert.Equal(t, []string{"db"}, f.state.get("web"), "the next run tries db again")
 }
+
+func TestManager_AbortRecoversAndReports(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.state.records["web"] = []string{"app"}
+	svc := f.services(t, "key")
+	f.expectLock("key")
+	f.expectStart(svc, true, nil)
+	f.hooks.EXPECT().RunEnv(mock.Anything, mock.MatchedBy(func(env []string) bool {
+		return slices.Contains(env, "RESTOR_STATUS=failed") &&
+			slices.Contains(env, "RESTOR_ERROR="+assert.AnError.Error())
+	}), "/bin/failed").Return(nil, nil).Once()
+	m := f.manager(t, Settings{OnFailure: "/bin/failed"}, job("web", svc))
+
+	m.Abort(context.Background(), assert.AnError)
+
+	assert.Empty(t, f.state.get("web"))
+}

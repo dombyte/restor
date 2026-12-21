@@ -417,3 +417,16 @@ func TestSourcesLabel(t *testing.T) {
 		StdinCommand: []string{"sh", "-c", "echo 'a'; date"},
 	}), "an argument with spaces stays one")
 }
+
+// An update that removes or downgrades restic must not be silent: the run-level
+// on_failure hook still runs.
+func TestApp_RunAlertsWithoutUsableRestic(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "alerted")
+	path := writeConfig(t, "version: 2\nrepository: {url: /r}\non_failure: /usr/bin/touch "+
+		marker+"\njobs: {a: {sources: [/a]}}\n")
+	a, err := New(fakeRestic(t, path, "restic 0.17.0 compiled with go1.22"))
+	require.NoError(t, err)
+
+	require.ErrorIs(t, a.Run(context.Background()), ErrResticVersion)
+	assert.FileExists(t, marker)
+}
