@@ -338,3 +338,17 @@ func TestCompose_RunningWinsOverExited(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, ok)
 }
+
+// A crash-looping container can start and write during the backup: it is up.
+func TestCompose_RunningIncludesRestarting(t *testing.T) {
+	t.Parallel()
+	c, r := newCompose(t)
+	expectCompose(r, "ps", "--format", "json").Return([]byte(
+		`[{"Service":"web","State":"restarting"},{"Service":"web","State":"exited"},`+
+			`{"Service":"db","State":"running"}]`), nil).Once()
+
+	got, err := c.Running(context.Background(), []string{"web", "db"})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"web", "db"}, got)
+}

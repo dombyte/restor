@@ -18,8 +18,12 @@ import (
 // reports services only through it).
 const composeServiceLabel = "com.docker.compose.service"
 
-// stateRunning is the container state of a running service.
-const stateRunning = "running"
+// Container states that count: of a running service, and of one that is not up yet but
+// may start at any time.
+const (
+	stateRunning    = "running"
+	stateRestarting = "restarting"
+)
 
 // ComposeSettings configure a Compose manager.
 type ComposeSettings struct {
@@ -70,10 +74,11 @@ func (c *Compose) LockKeys() []string { return []string{"compose:" + c.file()} }
 func (c *Compose) file() string { return c.s.Files[0] }
 
 // Running returns the services among requested (every service of the compose file when
-// it is empty) that have a running container. A requested name that is not a service of
-// the compose file is an error: a typo would otherwise back up a running service.
+// it is empty) that have a running or restarting container. A requested name that is not
+// a service of the compose file is an error: a typo would otherwise back up a running
+// service.
 func (c *Compose) Running(ctx context.Context, requested []string) ([]string, error) {
-	running, err := c.running(ctx)
+	up, err := c.up(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +86,7 @@ func (c *Compose) Running(ctx context.Context, requested []string) ([]string, er
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(services, func(s string) bool { return !running[s] }), nil
+	return slices.DeleteFunc(services, func(s string) bool { return !up[s] }), nil
 }
 
 // All returns requested, or every service of the compose file when it is empty, whether
@@ -149,8 +154,8 @@ func (c *Compose) Stop(ctx context.Context, services []string, timeout time.Dura
 		return false, fmt.Errorf("servicemanager: stop %s: %w", c.file(), err)
 	}
 	return waitUntil(ctx, c.clock, deadline, func(ctx context.Context) (bool, error) {
-		running, err := c.running(ctx)
-		return err == nil && !anyOf(services, running), err
+		up, err := c.up(ctx)
+		return err == nil && !anyOf(services, up), err
 	})
 }
 
@@ -185,18 +190,23 @@ func (c *Compose) Start(ctx context.Context, services []string, timeout time.Dur
 	})
 }
 
-// running returns the services of the compose project that have a running container
-// (not one that is restarting: it is not up yet, and may never be).
-func (c *Compose) running(ctx context.Context) (map[string]bool, error) {
+// up returns the services of the compose project that have a container that runs or is
+// restarting: a crash-looping one can start and write at any time.
+func (c *Compose) up(ctx context.Context) (map[string]bool, error) {
 	states, err := c.states(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return running(states), nil
+	up := map[string]bool{}
+	for s, st := range states {
+		up[s] = st == stateRunning || st == stateRestarting
+	}
+	return up, nil
 }
 
 // states returns the state of every service that has a container: "running" when one of
-// its containers runs, else the (lowercase) state of the last one listed. Docker lists
+// its containers runs, else "restarting" when one does, else the (lowercase) state of
+// the last one listed. Docker lists
 // only running containers without --all; podman-compose always lists all, and may not
 // know the flag.
 func (c *Compose) states(ctx context.Context) (map[string]string, error) {
@@ -216,12 +226,22 @@ func (c *Compose) states(ctx context.Context) (map[string]string, error) {
 	}
 	states := map[string]string{}
 	for _, e := range entries {
-		if states[e.service()] != stateRunning {
-			states[e.service()] = strings.ToLower(e.State)
-		}
+		states[e.service()] = prefer(states[e.service()], strings.ToLower(e.State))
 	}
 	c.see(states)
 	return states, nil
+}
+
+// prefer returns the state that stands for a service with containers in states a and b.
+func prefer(a, b string) string {
+	switch {
+	case a == stateRunning || b == stateRunning:
+		return stateRunning
+	case a == stateRestarting || b == stateRestarting:
+		return stateRestarting
+	default:
+		return b
+	}
 }
 
 // see remembers the services that have a container.
