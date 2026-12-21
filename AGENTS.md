@@ -255,9 +255,9 @@ restor itself has no data store. What it writes, and who writes it:
 
 - **State records:** `state.Store` keeps one file per job,
   `<state dir>/<sha256 of job>.json` (`{"job", "services"}`), written to a temporary file,
-  synced and renamed. A job saves the services it is about to stop before the stop and
-  removes the record once `startServices` saw them running; a failed or timed-out start
-  keeps it. The state dir (`state.DefaultDir`) is `/var/lib/restor` for root,
+  synced and renamed. Before the stop, a job saves the services it is about to stop next
+  to those already recorded; once `startServices` saw services running, it removes them
+  (and the record when none is left). A failed or timed-out start keeps them. The state dir (`state.DefaultDir`) is `/var/lib/restor` for root,
   `$XDG_STATE_HOME/restor` or `~/.local/state/restor` for other users, else the lock dir
   (lost at a reboot); it persists because `compose stop` leaves containers stopped after
   a reboot, also with `restart: unless-stopped`. Same safety checks as the lock dir
