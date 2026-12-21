@@ -578,7 +578,9 @@ restor is a **oneshot** process: one `restor run` = one backup cycle, then exit.
   loaded"); state from `systemctl is-active <units>`. Up (running before the backup, and
   not yet stopped) = `active`, `activating`, `deactivating`, `reloading` or `refreshing`;
   started = all `active`, or `inactive` for a `Type=oneshot` unit; a `failed` unit ends the
-  start at once (`errStartFailed`) (`systemctl start`
+  start at once (`errStartFailed`); when a unit is not up, `systemctl show
+  --property=LoadState` must not say `not-found` for any of them (`is-active` reports a
+  misspelled unit as `inactive`), else the job fails (`systemctl start`
   waits until it has run and fails when it failed; the type comes from
   `systemctl show --property=Type <units>`, queried once when a unit is inactive). A
   `Type=simple` unit is `active` as soon as its process runs, so a crash a few seconds

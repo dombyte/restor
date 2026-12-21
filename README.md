@@ -296,7 +296,8 @@ the compose file / all `units`), so a service that was down comes back up; a fai
 of those is only a warning and does not fail the job. `start_all` works with `stop: false`
 too. Compose `start` does not create containers that were removed (`down`), and one-shot
 services (init containers, `Type=oneshot` units) run again, so list `services` when the
-project has some. After a cancel only the stopped services are started. A systemd unit
+project has some. After a cancel only the stopped services are started. A unit that systemd
+does not know (a typo in `units`) fails the job before anything is stopped. A systemd unit
 counts as started once `systemctl is-active` reports `active`, a `Type=oneshot` unit also
 once it has run (`inactive`). Services count as started only when two checks half a
 second apart see them running, so one that crashes at once (a container that exits, a
