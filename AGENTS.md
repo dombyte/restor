@@ -31,11 +31,13 @@ restor orchestrates **restic** backups of several **jobs** on one host.
   that it `requires`) have finished, and is skipped as failed when a job it `requires`
   failed; at most `concurrency` jobs run at once (1 = one after another, 0 = all), and
   jobs that share a compose file or systemd unit never run together.
+- **Unlock:** every run (and `maintain`) removes stale repository locks (`restic unlock`)
+  before the jobs: restic never removes them itself.
 - **After all jobs:** `restic forget --group-by=host --host=<host> --tag=<job> <keep>` per
   job, then one
-  repository-wide `restic prune` and `restic unlock` (only with `repository.prune`), then
+  repository-wide `restic prune` (only with `repository.prune`), then
   `restic check` (only with `repository.check`); the run-level post hook, then the run-level on_failure hook when anything failed.
-- **`restor maintain`:** prune + unlock and check without backups or forget, for a
+- **`restor maintain`:** unlock, prune and check without backups or forget, for a
   schedule of their own; **`restor run --dry-run`:** only reports the services each job
   would stop and runs `restic backup --dry-run`.
 - **Runtime:** a single CLI binary that runs **on the host** as a oneshot systemd service
@@ -93,7 +95,7 @@ go tool mockery                                           # regenerate mocks (.m
 make build                                                # ./restor with version info (ldflags)
 ./restor run --config config.yaml [--debug] [job...]     # run one backup cycle
 ./restor run --dry-run                                    # what a run would stop and back up
-./restor maintain [--skip-prune] [--skip-check]           # prune, unlock and check only
+./restor maintain [--skip-prune] [--skip-check]           # unlock, prune and check only
 ./restor validate --config config.yaml                    # check config, print job order
 ./restor restic --config config.yaml snapshots            # restic with repo + env file
 ./restor version                                          # build info (also --version, -v)
@@ -224,10 +226,10 @@ restor itself has no data store. What it writes, and who writes it:
 
 - **restic repository:** one repository (`repository.url`) shared by all jobs. Snapshots
   are separated by the tag `<job name>`. `backup` runs per job (several at once with
-  `concurrency` ≠ 1; restic allows concurrent backups). `forget`, `prune`, `unlock` and
-  `check` run
-  **only in `Manager`, sequentially, after all backups**, because they need exclusive
-  repository locks.
+  `concurrency` ≠ 1; restic allows concurrent backups). `forget`, `prune` and `check`
+  run **only in `Manager`, sequentially, after all backups**, because they need exclusive
+  repository locks. `unlock` runs in `Manager` before the backups: it removes only stale
+  locks, and a stale exclusive lock (power loss during prune) would fail every backup.
 - **Lock files:** `lock.Locker` holds an `flock(2)` on `<lock dir>/<sha256 of key>.lock`
   (opened with `O_NOFOLLOW`; content: PID and key, for humans only). The kernel releases
   the lock when the holder exits, so there are no stale locks; the files are never
@@ -285,17 +287,17 @@ restor is a **oneshot** process: one `restor run` = one backup cycle, then exit.
    commands that only need the repository); `restic version` must succeed and be at least the oldest supported release
    (`restic.Supported`), before any service is stopped; a release newer than the newest
    tested one is logged as a warning and runs.
-4. `Manager.Run`: start the services earlier runs left stopped (section 5), run the jobs
-   as the schedule allows; when the run was not cancelled:
+4. `Manager.Run`: start the services earlier runs left stopped (section 5), `unlock`, run the
+   jobs as the schedule allows; when the run was not cancelled:
    forget each job that has a complete snapshot and a `keep`, then, with
-   `repository.prune` and only when every job has a complete snapshot, one prune + unlock
+   `repository.prune` and only when every job has a complete snapshot, one prune
    (only if at least one job forgot); with `repository.check` one check, whatever the
    jobs' results. Then the run-level post hook, and the run-level on_failure hook when a
-   job, forget, prune, unlock or check failed.
+   job, forget, prune, unlock or check failed (not in a dry run).
 5. Exit code: 0 when every job backed up; 1 when config failed, there are no jobs,
    restic is missing or too old, any job failed or the run was cancelled. Forget, prune,
    unlock, check and hook failures are logged but do **not** change the exit code; after a failed or incomplete job only
-   its forget, prune and unlock are skipped (warnings), and a cancelled run does no
+   its forget and the prune are skipped (warnings), and a cancelled run does no
    maintenance. `restor restic` exits with restic's exit code.
 
 ### Failure handling per job
@@ -470,9 +472,9 @@ restor is a **oneshot** process: one `restor run` = one backup cycle, then exit.
   `--dry-run`: no recovery, locks, hooks, service changes or maintenance; each job logs
   the services it would stop (`Services.Running`) and runs `restic backup --dry-run`
   (`BackupFlags.DryRun`); exit code as for a run. `--skip-prune` and `--skip-check` turn
-  off the configured prune + unlock and check for this run.
+  off the configured prune and check for this run.
 - `restor maintain [--skip-prune] [--skip-check]`: checks the restic version, then
-  `Manager.Maintain`: prune + unlock and check, whatever `repository.prune`/`check` say
+  `Manager.Maintain`: unlock, then prune and check, whatever `repository.prune`/`check` say
   (both skipped = `backup.ErrNothingToMaintain`), no backup and no forget (forget belongs
   to a fresh snapshot), then the run-level hooks with `RESTOR_COMMAND=maintain` and empty
   job lists. Exit 1 when one of them failed (`backup.ErrMaintenanceFailed`). Works
@@ -632,9 +634,10 @@ restor is a **oneshot** process: one `restor run` = one backup cycle, then exit.
   and `RESTOR_ERROR` read `Fatal: …`, not `{"message_type":"exit_error",…}`.
 - `restic [global] forget --group-by=host --host=<host> --tag=<job> [keep flags]`; keep flags
   `--keep-last=` … `--keep-yearly=`, `--keep-within…=` and `--keep-tag=`.
-- `restic [global] prune [--max-unused=]` and `restic [global] unlock`.
-- `restic [global] check [--read-data-subset=]` (`restic.CheckFlags`), after prune and
-  unlock; it also runs when a job failed or prune was skipped.
+- `restic [global] unlock` before the jobs and at the start of `maintain`; `restic
+  [global] prune [--max-unused=]` after forget.
+- `restic [global] check [--read-data-subset=]` (`restic.CheckFlags`), after prune; it
+  also runs when a job failed or prune was skipped.
 - `restic version` before a run (`restic.ParseVersion` reads `restic X.Y.Z`): below
   `restic.Supported`'s oldest release (0.17.1) the run fails, above its newest tested one
   it warns.

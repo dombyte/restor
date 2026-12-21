@@ -13,8 +13,8 @@ func TestManager_Maintain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	mock.InOrder(
-		f.restic.EXPECT().Prune(mock.Anything).Return(nil).Once(),
 		f.restic.EXPECT().Unlock(mock.Anything).Return(nil).Once(),
+		f.restic.EXPECT().Prune(mock.Anything).Return(nil).Once(),
 		f.restic.EXPECT().Check(mock.Anything).Return(nil).Once(),
 	)
 	f.hooks.EXPECT().RunEnv(mock.Anything, []string{

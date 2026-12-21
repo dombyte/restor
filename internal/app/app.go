@@ -71,7 +71,7 @@ type Options struct {
 	Hostname func() (string, error)
 	// DryRun makes Run report what it would stop and back up, without changing anything.
 	DryRun bool
-	// SkipPrune and SkipCheck leave out prune and unlock, or check, in Run and Maintain.
+	// SkipPrune and SkipCheck leave out prune, or check, in Run and Maintain.
 	SkipPrune, SkipCheck bool
 }
 
@@ -148,7 +148,7 @@ func (a *App) Run(ctx context.Context) error {
 	return a.manager.Run(ctx)
 }
 
-// Maintain checks the restic version, then runs prune and unlock, and check, without
+// Maintain checks the restic version, then runs unlock, prune and check, without
 // backups (unless SkipPrune or SkipCheck leave one out): `restor maintain` on a schedule
 // of its own.
 func (a *App) Maintain(ctx context.Context) error {
