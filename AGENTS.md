@@ -570,8 +570,9 @@ restor is a **oneshot** process: one `restor run` = one backup cycle, then exit.
   lists only running containers without it, podman-compose always lists all and may not
   know the flag); a service is running when one of its containers has `State` `running`
   (Docker JSON lines or a JSON array; podman-compose via the
-  `com.docker.compose.service` label), `restarting` is not running, and `exited`/`dead`
-  without a running container ends a start (`errStartFailed`). `config --services` runs
+  `com.docker.compose.service` label), a `restarting` container is up before the backup and until the stop is done (it can
+  write at any time) but not started, and `exited`/`dead`
+  without a running or restarting container ends a start (`errStartFailed`). `config --services` runs
   only when a requested service has no container in `ps` (to tell a stopped service from
   a typo) or none are requested.
 - systemd: `systemctl [--user] stop|start <units>` (stop ignores "not running"/"not
