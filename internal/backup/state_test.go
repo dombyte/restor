@@ -146,3 +146,21 @@ func TestManager_RecoveryCannotReadRecord(t *testing.T) {
 
 	require.NoError(t, m.Run(context.Background()), "the jobs still run")
 }
+
+// A service an earlier run could not start stays recorded, also when the job stops and
+// starts the others.
+func TestRunJob_KeepsServicesLeftStopped(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.state.records["web"] = []string{"app", "db"}
+	svc := f.services(t, "key", "app") // db is still down
+	f.expectLock("key")
+	f.expectStop(svc, true, nil)
+	f.expectBackup("web", nil)
+	f.expectStart(svc, true, nil)
+	j := job("web", svc)
+	j.Settings.Pre, j.Settings.Post = "", ""
+
+	require.NoError(t, errOf(f.manager(t, Settings{}).runJob(context.Background(), j)))
+	assert.Equal(t, []string{"db"}, f.state.get("web"), "the next run tries db again")
+}
