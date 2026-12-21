@@ -194,6 +194,18 @@ func (m *Manager) Run(ctx context.Context) error {
 	return nil
 }
 
+// Abort ends a run that cannot back anything up because of cause: it still starts the
+// services an earlier run left stopped, then runs the run-level hooks with the failure.
+// A dry run does nothing.
+func (m *Manager) Abort(ctx context.Context, cause error) {
+	if m.s.DryRun {
+		return
+	}
+	n := notes{failures: []string{cause.Error()}}
+	n.add(m.recoverAll(ctx))
+	m.runHooks(ctx, m.summarize(commandRun, nil, n))
+}
+
 // Maintain removes stale locks, then runs prune and check as mt selects, without any
 // backup or forget (forget belongs to a fresh snapshot), then the run-level hooks. It
 // returns ErrMaintenanceFailed when one of them failed.

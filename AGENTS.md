@@ -285,7 +285,8 @@ restor is a **oneshot** process: one `restor run` = one backup cycle, then exit.
    invalid config is logged one line per problem.
 3. `App.Run`: a config without jobs fails here (`app.ErrNoJobs`; it is valid for the
    commands that only need the repository); `restic version` must succeed and be at least the oldest supported release
-   (`restic.Supported`), before any service is stopped; a release newer than the newest
+   (`restic.Supported`), before any service is stopped (else `Manager.Abort`: recovery of
+   stopped services and the run-level hooks with the error, then exit 1); a release newer than the newest
    tested one is logged as a warning and runs.
 4. `Manager.Run`: start the services earlier runs left stopped (section 5), `unlock`, run the
    jobs as the schedule allows; when the run was not cancelled:

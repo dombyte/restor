@@ -115,7 +115,8 @@ unlock, forget, prune or check is logged and runs the
 top-level `on_failure` hook; a failed `post` or `on_failure` hook is only logged. Neither
 changes the exit code. `restor maintain` exits 1 when prune, unlock or check failed.
 Before anything is stopped, it checks
-that `restic` is installed and supported (see below). `restor snapshots`,
+that `restic` is installed and supported (see below); if not, `restor run` still starts
+services an earlier run left stopped and runs the top-level hooks, then exits 1. `restor snapshots`,
 `restor restore` and `restor restic` exit with restic's exit code.
 
 On SIGINT, SIGTERM or SIGHUP (a closed SSH session) restor stops the running backups,
