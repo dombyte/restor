@@ -96,6 +96,10 @@ func (f *fixture) manager(t *testing.T, s Settings, jobs ...Job) *Manager {
 	t.Helper()
 	m, err := NewManager(s, jobs, f.deps())
 	require.NoError(t, err)
+	if !s.DryRun {
+		// Every run and maintenance unlocks first; an earlier expectation of a test wins.
+		f.restic.EXPECT().Unlock(mock.Anything).Return(nil).Maybe()
+	}
 	return m
 }
 

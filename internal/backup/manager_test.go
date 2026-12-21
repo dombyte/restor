@@ -121,15 +121,32 @@ func TestManager_MaintenanceSkipped(t *testing.T) {
 	}
 }
 
+// A stale lock of a killed run must go before the backups need the repository.
+func TestManager_UnlocksBeforeTheJobs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.expectLock("a")
+	f.expectBackup("a", nil)
+	f.restic.EXPECT().Unlock(mock.Anything).RunAndReturn(func(context.Context) error {
+		f.rec.add("unlock")
+		return nil
+	}).Once()
+	m := f.manager(t, Settings{}, fileJob(f, t, "a", ""))
+
+	require.NoError(t, m.Run(context.Background()))
+	assert.Equal(t, []string{"unlock", "lock a", "backup a", "release a"}, f.rec.list())
+	f.restic.AssertNumberOfCalls(t, "Unlock", 1)
+}
+
 func TestManager_CheckAfterPrune(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.expectLock("a")
 	f.expectBackup("a", nil)
 	mock.InOrder(
+		f.restic.EXPECT().Unlock(mock.Anything).Return(nil).Once(),
 		f.restic.EXPECT().Forget(mock.Anything, "a", mock.Anything).Return(nil).Once(),
 		f.restic.EXPECT().Prune(mock.Anything).Return(nil).Once(),
-		f.restic.EXPECT().Unlock(mock.Anything).Return(nil).Once(),
 		f.restic.EXPECT().Check(mock.Anything).Return(nil).Once(),
 	)
 	m := f.manager(t, Settings{Prune: true, Check: true}, fileJob(f, t, "a", "--keep-last 1"))

@@ -141,6 +141,7 @@ func TestManager_RecoveryCannotReadRecord(t *testing.T) {
 	f.expectBackup("web", nil)
 	d := f.deps()
 	d.State = st
+	f.restic.EXPECT().Unlock(mock.Anything).Return(nil).Once()
 	m, err := NewManager(Settings{}, []Job{fileJob(f, t, "web", "")}, d)
 	require.NoError(t, err)
 

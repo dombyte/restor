@@ -173,8 +173,8 @@ func newMaintainCommand(f *flags, stderr io.Writer) *cobra.Command {
 	var o runOptions
 	cmd := &cobra.Command{
 		Use:   "maintain",
-		Short: "Run prune, unlock and check of the repository, without backups",
-		Long: `Run restic prune and unlock, then restic check (with
+		Short: "Unlock, prune and check the repository, without backups",
+		Long: `Run restic unlock and prune, then restic check (with
 repository.max_unused and check_read_data_subset), without backups or forget, whatever
 repository.prune and repository.check say: for a schedule of their own, e.g. a weekly
 check next to daily backups. The run-level hooks run after it with RESTOR_COMMAND=maintain.
@@ -199,7 +199,7 @@ Exits 1 when prune, unlock or check failed.`,
 }
 
 func skipFlags(cmd *cobra.Command, o *runOptions) {
-	cmd.Flags().BoolVar(&o.skipPrune, "skip-prune", false, "do not run prune and unlock")
+	cmd.Flags().BoolVar(&o.skipPrune, "skip-prune", false, "do not run prune")
 	cmd.Flags().BoolVar(&o.skipCheck, "skip-check", false, "do not run check")
 }
 

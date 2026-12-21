@@ -89,7 +89,7 @@ restor run                      # back up every job, then forget, prune and chec
 restor run web db               # only these jobs (their order among each other is kept)
 restor run --dry-run            # show what would be stopped and backed up, change nothing
 restor run --skip-check         # this time without check (also --skip-prune)
-restor maintain                 # prune, unlock and check only, no backups (see below)
+restor maintain                 # unlock, prune and check only, no backups (see below)
 restor validate                 # check the config, print the jobs in start order and
                                 # each retention policy once, with the jobs using it
 restor snapshots                # list the snapshots of every job
@@ -111,7 +111,7 @@ writes one JSON object per line instead, for log collectors.
 
 `restor run` exits 0 when every job was backed up and 1 when the config is invalid, a job
 failed (also when its services did not come back) or the run was cancelled. A failed
-forget, prune or check is logged and runs the
+unlock, forget, prune or check is logged and runs the
 top-level `on_failure` hook; a failed `post` or `on_failure` hook is only logged. Neither
 changes the exit code. `restor maintain` exits 1 when prune, unlock or check failed.
 Before anything is stopped, it checks
@@ -381,11 +381,15 @@ at debug level, and hooks do not see the env file.
 **Retention:** after all backups, every job with `keep` and a complete snapshot runs
 `restic forget --group-by=host --host=<host> --tag=<job>`, so each job's snapshots on this
 host are one group, also when its `sources` or `tags` change, and the snapshots that
-other hosts save into the same repository are never touched. With `repository.prune`, one `prune` and
-`unlock` follow, but only when every job of the run has a complete snapshot: a job that
+other hosts save into the same repository are never touched. With `repository.prune`, one `prune`
+follows, but only when every job of the run has a complete snapshot: a job that
 failed, or whose snapshot is incomplete (restic could not read some files), keeps its
 history and prune waits for a better run. A run that `skip_if_unchanged` skipped counts as
 complete.
+
+**Stale locks:** a killed run or a power loss can leave a lock in the repository, and
+restic does not remove it by itself. Every run and `restor maintain` therefore start with
+`restic unlock`, which removes only locks whose process is gone or too old.
 
 **Check:** with `repository.check: true`, every run ends its maintenance with one
 `restic check`, also after failed jobs, so damage to the repository is found before a
@@ -394,7 +398,7 @@ restore needs it. `check_read_data_subset` also reads back part of the data (`5%
 failed prune: it is logged, the run summary says `failed` and the top-level `on_failure`
 hook runs, but the exit code stays 0 when every job backed up.
 
-**Maintenance on its own schedule:** `restor maintain` runs `prune` and `unlock`, then
+**Maintenance on its own schedule:** `restor maintain` runs `unlock`, `prune` and
 `check` (with `max_unused` and `check_read_data_subset`), without backups or forget,
 whatever `repository.prune` and `repository.check` say; `--skip-prune` or `--skip-check`
 leave one out. For a weekly check that reads part of the data next to daily backups, set
