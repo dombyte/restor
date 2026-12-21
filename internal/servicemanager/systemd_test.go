@@ -3,6 +3,7 @@ package servicemanager
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,6 +45,7 @@ func TestSystemd_Running(t *testing.T) {
 		states    string
 		want      []string
 		wantErr   error
+		showErr   error
 	}{
 		{name: "all by default", states: "active\ninactive\n", want: []string{"a.service"}},
 		{
@@ -52,6 +54,10 @@ func TestSystemd_Running(t *testing.T) {
 		},
 		{name: "none up", states: "failed\ninactive\n"},
 		{name: "unknown", requested: []string{"x.service"}, wantErr: errUnknownUnit},
+		{
+			name: "load state fails", states: "inactive\ninactive\n", showErr: assert.AnError,
+			wantErr: assert.AnError,
+		},
 		{name: "status fails", states: "active\n", wantErr: assert.AnError},
 	}
 	for _, tt := range tests {
@@ -64,6 +70,9 @@ func TestSystemd_Running(t *testing.T) {
 			}
 			args := append([]any{"is-active"}, toAny(units)...)
 			expectSystemctl(r, args...).Return([]byte(tt.states), assert.AnError).Maybe()
+			loaded := strings.Repeat("LoadState=loaded\n\n", len(units))
+			show := append([]any{"show", "--property=LoadState"}, toAny(units)...)
+			expectSystemctl(r, show...).Return([]byte(loaded), tt.showErr).Maybe()
 
 			got, err := s.Running(context.Background(), tt.requested)
 
@@ -282,4 +291,20 @@ func TestSystemd_SlowStartCommandShortensTheWait(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.False(t, ok, "start_timeout covers the command and the wait")
+}
+
+// is-active says "inactive" for a unit that does not exist, so a typo would leave the
+// real unit running during the backup.
+func TestSystemd_RunningUnknownToSystemd(t *testing.T) {
+	t.Parallel()
+	s, r := newSystemd(t, false)
+	expectSystemctl(r, "is-active", "a.service", "b.service").
+		Return([]byte("active\ninactive\n"), assert.AnError).Once()
+	expectSystemctl(r, "show", "--property=LoadState", "a.service", "b.service").
+		Return([]byte("LoadState=loaded\n\nLoadState=not-found\n"), nil).Once()
+
+	_, err := s.Running(context.Background(), nil)
+
+	require.ErrorIs(t, err, errUnitNotFound)
+	assert.ErrorContains(t, err, "b.service")
 }

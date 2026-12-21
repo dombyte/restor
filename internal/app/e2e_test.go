@@ -195,6 +195,12 @@ func testE2ESystemd(t *testing.T) {
 	ok, err := svc.Stop(ctx, units, 10*time.Second)
 	require.NoError(t, err)
 	assert.True(t, ok)
+	typo, err := CreateServiceManager(config.Job{
+		Type: config.TypeSystemd, Units: []string{"restor-e2e-typo.service"},
+	}, e2eDeps())
+	require.NoError(t, err)
+	_, err = typo.Running(ctx, nil)
+	require.ErrorContains(t, err, "does not know the unit")
 	ok, err = svc.Start(ctx, units, time.Minute)
 	require.NoError(t, err)
 	assert.True(t, ok)

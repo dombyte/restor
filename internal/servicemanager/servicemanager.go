@@ -29,6 +29,7 @@ var (
 
 	errUnexpectedOutput = errors.New("unexpected output")
 	errUnknownUnit      = errors.New("service is not one of the systemd units")
+	errUnitNotFound     = errors.New("systemd does not know the unit")
 	errUnknownService   = errors.New("service is not in the compose file")
 	// errStartFailed ends the wait for a start: a service failed or exited.
 	errStartFailed = errors.New("service failed to start")
