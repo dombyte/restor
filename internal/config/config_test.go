@@ -801,3 +801,20 @@ func TestLoad_IncludeDuplicateInOneFile(t *testing.T) {
 	assert.Contains(t, err.Error(), "jobs.ab: duplicate job name in "+dup+
 		" (names are case-insensitive)")
 }
+
+// os.Expand drops a "${" without "}" (and "${}") silently, changing the value.
+func TestLoad_MalformedVariable(t *testing.T) {
+	t.Parallel()
+	_, err := load(t, `version: 2
+jobs:
+  web:
+    sources: ["/data/${DIR/db"]
+    exclude: ['a${}b']
+    pre: echo $${literal
+`, nil)
+
+	require.ErrorIs(t, err, ErrInvalid)
+	assert.Contains(t, err.Error(), "jobs.web.sources: unclosed or empty ${ (line 4)")
+	assert.Contains(t, err.Error(), "jobs.web.exclude: unclosed or empty ${ (line 5)")
+	assert.NotContains(t, err.Error(), "jobs.web.pre", "$$ is a literal $")
+}

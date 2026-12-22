@@ -283,6 +283,10 @@ func expandNode(n *yaml.Node, getenv func(string) string, path string) []error {
 
 // expandScalar expands the value of the scalar node n (see expandNode).
 func expandScalar(n *yaml.Node, getenv func(string) string, path string) []error {
+	if malformed(n.Value) {
+		return []error{&FieldError{Path: path, Problem: fmt.Sprintf(
+			"unclosed or empty ${ (line %d); write $$ for a literal $", n.Line)}}
+	}
 	v, missing := expand(n.Value, getenv)
 	errs := make([]error, 0, len(missing))
 	for _, name := range missing {
@@ -297,6 +301,14 @@ func expandScalar(n *yaml.Node, getenv func(string) string, path string) []error
 		}
 	}
 	return errs
+}
+
+// malformed reports a "${}" or a "${" without "}" in s: os.Expand drops both without a
+// word.
+func malformed(s string) bool {
+	s = strings.ReplaceAll(s, "$$", " ")
+	last := strings.LastIndex(s, "${")
+	return strings.Contains(s, "${}") || last >= 0 && !strings.Contains(s[last:], "}")
 }
 
 // expand replaces $VAR and ${VAR} with getenv(VAR); ${VAR:-default} uses default when
