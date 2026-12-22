@@ -76,6 +76,8 @@ type State interface {
 	Save(job string, services []string) error
 	Load(job string) ([]string, error)
 	Remove(job string) error
+	Jobs() ([]string, error)
+	Path(job string) string
 }
 
 // Runner executes the hook commands with extra environment variables.
@@ -91,6 +93,9 @@ type Settings struct {
 	Prune bool
 	// Check runs check after forget and prune, whatever the jobs' results.
 	Check bool
+	// AllJobs says that the jobs are all the configured ones: a record of stopped
+	// services without a job is then worth a warning.
+	AllJobs bool
 	// DryRun only reports the services each job would stop and runs its backup with the
 	// dry-run flag (in JobSettings.BackupArgs): no locks, hooks, service changes or
 	// maintenance.
@@ -174,8 +179,7 @@ func (m *Manager) Run(ctx context.Context) error {
 
 	var n notes
 	if !m.s.DryRun {
-		n = m.recoverAll(ctx)
-		n.add(m.unlock(ctx))
+		n = m.prepare(ctx)
 	}
 	results := m.runJobs(ctx)
 	if ctx.Err() == nil && !m.s.DryRun {
@@ -310,6 +314,17 @@ func (m *Manager) failedRequirement(s *schedule, results []result, i int) string
 	return ""
 }
 
+// prepare runs what comes before the jobs: it starts the services left stopped, warns
+// about records without a job and removes stale repository locks.
+func (m *Manager) prepare(ctx context.Context) notes {
+	n := m.recoverAll(ctx)
+	if m.s.AllJobs {
+		n.add(m.orphans())
+	}
+	n.add(m.unlock(ctx))
+	return n
+}
+
 // recoverAll starts the services that an earlier run stopped and never started again,
 // before any job runs.
 func (m *Manager) recoverAll(ctx context.Context) notes {
@@ -326,6 +341,30 @@ func (m *Manager) recoverAll(ctx context.Context) notes {
 		} else if len(services) > 0 {
 			n.add(m.recoverJob(ctx, j))
 		}
+	}
+	return n
+}
+
+// orphans warns about records of stopped services that belong to no job (it was renamed
+// or removed): nothing starts those services any more.
+func (m *Manager) orphans() notes {
+	names, err := m.d.State.Jobs()
+	if err != nil {
+		m.d.Log.Warn().Err(err).Msg("cannot read every record of stopped services")
+	}
+	var n notes
+	for _, name := range names {
+		if slices.ContainsFunc(m.jobs, func(j Job) bool { return j.Settings.Name == name }) {
+			continue
+		}
+		services, err := m.d.State.Load(name)
+		if err != nil || len(services) == 0 {
+			continue // unreadable ones were reported above
+		}
+		msg := fmt.Sprintf("%s: stopped services recorded, but no such job (%s); start them "+
+			"and delete %s", name, strings.Join(services, ", "), m.d.State.Path(name))
+		m.d.Log.Warn().Msg(msg)
+		n.warnings = append(n.warnings, msg)
 	}
 	return n
 }

@@ -267,7 +267,8 @@ restor itself has no data store. What it writes, and who writes it:
   (without a lock), and for one that exists takes the job's locks, reads it again and
   starts the services: a lock that another process holds means that run owns the record.
   A recovery is a run-level warning, a failed one a run-level failure (`RESTOR_ERROR`,
-  on_failure), and the record stays for the next run. Not in a dry run.
+  on_failure), and the record stays for the next run. A run of all jobs also warns about records that
+  belong to no job (renamed or removed), naming the file (`State.Jobs`). Not in a dry run.
 
 ## 6. Lifecycle
 
