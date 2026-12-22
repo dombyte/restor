@@ -391,8 +391,9 @@ func (m *Manager) recoverJob(ctx context.Context, j Job) notes {
 		j.Settings.Name + ": " + msg + ": " + strings.Join(services, ", "),
 	}}
 	if err := m.startServices(ctx, r, services); err != nil {
-		err = fmt.Errorf("backup: %s: restart services an earlier run left stopped: %w",
-			j.Settings.Name, err)
+		err = fmt.Errorf("backup: %s: restart services an earlier run left stopped "+
+			"(to give up, start them by hand and delete %s): %w",
+			j.Settings.Name, m.d.State.Path(j.Settings.Name), err)
 		r.log.Error().Err(err).Msg("recovery failed")
 		n.failures = append(n.failures, err.Error())
 	}
