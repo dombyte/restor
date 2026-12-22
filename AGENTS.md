@@ -963,7 +963,8 @@ Allowed package-level variables: `Err…` sentinels, and build info set by the l
 ## 13. Testing
 
 - stdlib `testing` + testify (`require` for preconditions, `assert` for checks) + mockery.
-- Every interface has a mockery mock, generated into `<pkg>/mocks` from `.mockery.yaml`;
+- Interfaces have mockery mocks (`util.Clock` has the fake `util/clocktest` instead),
+  generated into `<pkg>/mocks` from `.mockery.yaml`;
   mocks are never hand-edited and CI fails if they drift.
 - Table-driven tests with named cases; `t.Parallel()` where there is no shared state.
 - Unit tests use no real commands (`restic`, `docker`, `podman`, `systemctl`), no network,
