@@ -130,6 +130,7 @@ func TestManager_RecoveryFails(t *testing.T) {
 		context.Background()), "the backup still ran")
 	assert.Contains(t, runEnv, "RESTOR_STATUS=failed")
 	assert.Equal(t, []string{"app"}, f.state.get("web"), "kept for the next run")
+	assert.Contains(t, strings.Join(runEnv, "\n"), "delete /state/web", "how to give up")
 }
 
 func TestManager_RecoveryCannotReadRecord(t *testing.T) {
