@@ -409,7 +409,8 @@ restor is a **oneshot** process: one `restor run` = one backup cycle, then exit.
 - `$VAR`, `${VAR}` and `${VAR:-default}` in scalar values (not keys) are expanded once at
   load time from the **process** environment; `$$` is a literal `$`. A variable without
   a default that is unset or empty is an error with the field path and line (`getenv`
-  cannot tell the two apart; `${VAR:-}` allows empty). A plain scalar is re-typed after
+  cannot tell the two apart; `${VAR:-}` allows empty). A `${` without `}` and an empty `${}`
+  are errors (`os.Expand` would drop them). A plain scalar is re-typed after
   expansion, so `${LIMIT}` can fill a number.
 - Relative `repository.env_file`, `include`, `compose_file`, `sources` and
   `exclude_file` are resolved against the directory of the config file, a job file's
