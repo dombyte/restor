@@ -183,3 +183,41 @@ func TestManager_AbortRecoversAndReports(t *testing.T) {
 
 	assert.Empty(t, f.state.get("web"))
 }
+
+// A renamed or removed job leaves a record nothing would ever read.
+func TestManager_WarnsAboutRecordsWithoutJob(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		allJobs bool
+		warns   bool
+	}{
+		{name: "run of all jobs", allJobs: true, warns: true},
+		{name: "run of selected jobs"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.state.records["old"] = []string{"app"}
+			f.expectLock("web")
+			f.expectBackup("web", nil)
+			var env []string
+			f.hooks.EXPECT().RunEnv(mock.Anything, mock.Anything, "/bin/post").
+				RunAndReturn(func(_ context.Context, e []string, _ string, _ ...string) (
+					[]byte, error,
+				) {
+					env = e
+					return nil, nil
+				}).Once()
+			m := f.manager(t, Settings{AllJobs: tt.allJobs, Post: "/bin/post"},
+				fileJob(f, t, "web", ""))
+
+			require.NoError(t, m.Run(context.Background()))
+
+			assert.Equal(t, tt.warns, strings.Contains(strings.Join(env, "\n"),
+				"old: stopped services recorded, but no such job (app); start them and "+
+					"delete /state/old"))
+		})
+	}
+}

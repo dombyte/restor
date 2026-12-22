@@ -98,3 +98,24 @@ func TestDefaultDir(t *testing.T) {
 		assert.Equal(t, tt.want, DefaultDir(tt.user), tt.name)
 	}
 }
+
+func TestStore_Jobs(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "state")
+	s, err := New(Settings{Dir: dir})
+	require.NoError(t, err)
+	jobs, err := s.Jobs()
+	require.NoError(t, err)
+	assert.Empty(t, jobs)
+
+	require.NoError(t, s.Save("web", []string{"app"}))
+	require.NoError(t, s.Save("db", []string{"pg"}))
+	jobs, err = s.Jobs()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"db", "web"}, jobs)
+
+	require.NoError(t, os.WriteFile(s.Path("broken"), []byte("{"), fileMode))
+	jobs, err = s.Jobs()
+	require.Error(t, err)
+	assert.Equal(t, []string{"db", "web"}, jobs, "the readable records are still listed")
+}

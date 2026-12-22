@@ -135,7 +135,8 @@ boot finds the services running.
 again. When a run ends in between (killed after its shutdown timeout, out of memory, a
 power loss), the next run starts those services first, warns about it in the log and in
 `RESTOR_WARNINGS`, and only then backs up. Until they start, the record stays and every
-run tries again.
+run tries again. A renamed or removed job leaves its record behind: a `restor run` of all
+jobs warns about it and names the file, so you can start the services and delete it.
 
 ## Configuration
 

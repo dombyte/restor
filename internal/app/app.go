@@ -473,7 +473,7 @@ func createManager(plan *config.Plan, o Options, d managerDeps) (*backup.Manager
 	return backup.NewManager(backup.Settings{
 		Concurrency: plan.Concurrency, Prune: plan.Repository.Prune && !o.SkipPrune,
 		Check: plan.Repository.Check && !o.SkipCheck, DryRun: o.DryRun, Post: plan.Post,
-		OnFailure: plan.OnFailure,
+		AllJobs: len(o.Jobs) == 0, OnFailure: plan.OnFailure,
 	}, jobs, backup.Deps{
 		Restic: d.restic, Locker: locker, State: records, Hooks: d.runner,
 		Log: component(d.log, "backup"),

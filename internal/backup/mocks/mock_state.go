@@ -44,6 +44,61 @@ func (_m *MockState) EXPECT() *MockState_Expecter {
 	return &MockState_Expecter{mock: &_m.Mock}
 }
 
+// Jobs provides a mock function for the type MockState
+func (_mock *MockState) Jobs() ([]string, error) {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for Jobs")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func() ([]string, error)); ok {
+		return returnFunc()
+	}
+	if returnFunc, ok := ret.Get(0).(func() []string); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func() error); ok {
+		r1 = returnFunc()
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockState_Jobs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Jobs'
+type MockState_Jobs_Call struct {
+	*mock.Call
+}
+
+// Jobs is a helper method to define mock.On call
+func (_e *MockState_Expecter) Jobs() *MockState_Jobs_Call {
+	return &MockState_Jobs_Call{Call: _e.mock.On("Jobs")}
+}
+
+func (_c *MockState_Jobs_Call) Run(run func()) *MockState_Jobs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockState_Jobs_Call) Return(strings []string, err error) *MockState_Jobs_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *MockState_Jobs_Call) RunAndReturn(run func() ([]string, error)) *MockState_Jobs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Load provides a mock function for the type MockState
 func (_mock *MockState) Load(job string) ([]string, error) {
 	ret := _mock.Called(job)
@@ -102,6 +157,57 @@ func (_c *MockState_Load_Call) Return(strings []string, err error) *MockState_Lo
 }
 
 func (_c *MockState_Load_Call) RunAndReturn(run func(job string) ([]string, error)) *MockState_Load_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Path provides a mock function for the type MockState
+func (_mock *MockState) Path(job string) string {
+	ret := _mock.Called(job)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Path")
+	}
+
+	var r0 string
+	if returnFunc, ok := ret.Get(0).(func(string) string); ok {
+		r0 = returnFunc(job)
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+	return r0
+}
+
+// MockState_Path_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Path'
+type MockState_Path_Call struct {
+	*mock.Call
+}
+
+// Path is a helper method to define mock.On call
+//   - job string
+func (_e *MockState_Expecter) Path(job any) *MockState_Path_Call {
+	return &MockState_Path_Call{Call: _e.mock.On("Path", job)}
+}
+
+func (_c *MockState_Path_Call) Run(run func(job string)) *MockState_Path_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockState_Path_Call) Return(s string) *MockState_Path_Call {
+	_c.Call.Return(s)
+	return _c
+}
+
+func (_c *MockState_Path_Call) RunAndReturn(run func(job string) string) *MockState_Path_Call {
 	_c.Call.Return(run)
 	return _c
 }
