@@ -973,6 +973,8 @@ Allowed package-level variables: `Err…` sentinels, and build info set by the l
 - `cmd/integration_test.go` drives the CLI end to end (`run`, `validate`, `snapshots`
   with jobs, `--all` and without jobs, `restore` dry run, `--target`, `--in-place`,
   `--target /`, the `restic` passthrough) against a local repository.
+- `cmd/hooks_test.go` runs the example hooks with `sh` and fake `curl`, `sendmail` and
+  `hostname`: a changed `RESTOR_*` variable or hook shows up here.
 - `internal/app/integration_test.go` runs the restic on `PATH` against local repositories
   (`make integration`; `make integration-oldest` with the oldest supported release, which
   CI tests too): one subtest per restic feature restor uses (every backup, forget,
