@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -23,6 +24,11 @@ func newHookEnv(t *testing.T) hookEnv {
 	files := map[string]string{
 		"curl": `#!/bin/sh
 echo "curl $*" >>"$SENT"
+prev=
+for a; do
+	if [ "$prev" = -K ]; then cat "$a" >>"$SENT"; fi
+	prev=$a
+done
 cat >>"$SENT"
 echo >>"$SENT"
 `,
@@ -97,6 +103,14 @@ func TestExampleHooks_ReportFailedRun(t *testing.T) {
 			sent := h.read(t, "sent")
 			for _, want := range tt.want {
 				assert.Contains(t, sent, want)
+			}
+			// Other users can read a process's arguments.
+			for line := range strings.SplitSeq(sent, "\n") {
+				if strings.HasPrefix(line, "curl ") {
+					for _, secret := range []string{"ping-key", "ntfy-token", "app-token"} {
+						assert.NotContains(t, line, secret)
+					}
+				}
 			}
 		})
 	}

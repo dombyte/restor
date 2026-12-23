@@ -122,9 +122,13 @@ rank() { case "$1" in info) echo 0 ;; warning) echo 1 ;; *) echo 2 ;; esac }
 [ "$(rank "$level")" -ge "$(rank "${NOTIFY_LEVEL:-info}")" ] || exit 0
 
 set -- -H "Title: $title" -H "Priority: $priority" -H "Tags: restor,$tags"
-[ -n "${NTFY_TOKEN:-}" ] && set -- "$@" -H "Authorization: Bearer $NTFY_TOKEN"
+auth=${NTFY_TOKEN:+"header = \"Authorization: Bearer $NTFY_TOKEN\""}
 
+# The URL and the token go in a curl config file, not in arguments: those show in ps.
 # ntfy keeps 4096 bytes of a message; the end of RESTOR_ERROR matters least.
 printf '%s' "$message" | head -c 4000 |
 	curl --fail --silent --show-error --max-time 10 --retry 3 --output /dev/null \
-		"$@" --data-binary @- "$NTFY_URL"
+		"$@" --data-binary @- -K /dev/fd/3 3<<-CURL
+		url = "$NTFY_URL"
+		$auth
+	CURL

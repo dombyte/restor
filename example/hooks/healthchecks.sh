@@ -36,7 +36,9 @@ query=""
 report() {
 	printf '%s' "$2" | head -c 10000 |
 		curl --fail --silent --show-error --max-time 10 --retry 3 \
-			--data-binary @- --output /dev/null "$base$1$query" ||
+			--data-binary @- --output /dev/null -K /dev/fd/3 3<<-CURL ||
+			url = "$base$1$query"
+		CURL
 		echo "healthchecks: ping for ${RESTOR_JOB:-the run} failed" >&2
 }
 
