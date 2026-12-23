@@ -130,8 +130,11 @@ func hostName(r config.Repository, hostname func() (string, error)) (string, err
 		return r.Host, nil
 	}
 	h, err := hostname()
-	if err != nil || h == "" {
+	switch {
+	case err != nil:
 		return "", fmt.Errorf("%w (set repository.host): %w", ErrNoHostname, err)
+	case h == "":
+		return "", fmt.Errorf("%w (set repository.host): it is empty", ErrNoHostname)
 	}
 	return h, nil
 }
