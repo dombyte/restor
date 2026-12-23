@@ -11,7 +11,8 @@
     ":enableVulnerabilityAlertsWithLabel('security')",
     ":rebaseStalePrs",
     "group:recommended",
-    ":semanticCommits"
+    ":semanticCommits",
+    "helpers:pinGitHubActionDigests"
   ],
   "labels": ["renovate"],
   "ignoreUnstable": true,
@@ -84,7 +85,7 @@
       "description": "golangci-lint version pinned in the CI action (`version: vX.Y`); the github-actions manager only tracks the action itself",
       "customType": "regex",
       "managerFilePatterns": ["/^\\.github/workflows/.+\\.ya?ml$/"],
-      "matchStrings": ["golangci/golangci-lint-action@\\S+\\s+with:\\s+version:\\s*(?<currentValue>v\\d+\\.\\d+(?:\\.\\d+)?)"],
+      "matchStrings": ["golangci/golangci-lint-action@\\S+(?:\\s+#\\s*\\S+)?\\s+with:\\s+version:\\s*(?<currentValue>v\\d+\\.\\d+(?:\\.\\d+)?)"],
       "depNameTemplate": "golangci/golangci-lint",
       "datasourceTemplate": "github-releases",
       "versioningTemplate": "semver-coerced"
@@ -93,7 +94,7 @@
       "description": "goreleaser version pinned in the release action (`version: vX.Y.Z`); the github-actions manager only tracks the action itself",
       "customType": "regex",
       "managerFilePatterns": ["/^\\.github/workflows/.+\\.ya?ml$/"],
-      "matchStrings": ["goreleaser/goreleaser-action@\\S+\\s+with:\\s+distribution:\\s*goreleaser\\s+version:\\s*(?<currentValue>v\\d+\\.\\d+\\.\\d+)"],
+      "matchStrings": ["goreleaser/goreleaser-action@\\S+(?:\\s+#\\s*\\S+)?\\s+with:\\s+distribution:\\s*goreleaser\\s+version:\\s*(?<currentValue>v\\d+\\.\\d+\\.\\d+)"],
       "depNameTemplate": "goreleaser/goreleaser",
       "datasourceTemplate": "github-releases",
       "versioningTemplate": "semver"
