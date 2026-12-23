@@ -3,6 +3,7 @@ package servicemanager
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -50,10 +51,23 @@ func (s *Systemd) LockKeys() []string {
 		prefix = "systemd-user:"
 	}
 	keys := make([]string, 0, len(s.s.Units))
-	for _, u := range slices.Compact(slices.Sorted(slices.Values(s.s.Units))) {
-		keys = append(keys, prefix+u)
+	for _, u := range s.s.Units {
+		keys = append(keys, prefix+fullUnitName(u))
 	}
-	return keys
+	slices.Sort(keys)
+	return slices.Compact(keys)
+}
+
+// fullUnitName appends ".service" to a name without a unit type, as systemctl does, so
+// that both spellings of a unit take the same lock.
+func fullUnitName(unit string) string {
+	switch filepath.Ext(unit) {
+	case ".service", ".socket", ".device", ".mount", ".automount", ".swap", ".target",
+		".path", ".timer", ".slice", ".scope":
+		return unit
+	default:
+		return unit + ".service"
+	}
 }
 
 // Running returns the units among requested (all units when it is empty) that are up

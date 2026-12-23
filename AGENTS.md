@@ -239,7 +239,8 @@ restor itself has no data store. What it writes, and who writes it:
   `restor-<uid>` in the temp dir; it is refused unless it is a real directory owned by the
   user and not writable by others (`ErrUnsafeDir`). The keys come from the service manager
   (`LockKeys`), prefixed with the kind of service: `compose:<file>`, one
-  `systemd:<unit>` (`systemd-user:<unit>` for the user manager) per unit, or
+  `systemd:<unit>` (`systemd-user:<unit>` for the user manager; `.service` added to a name
+  without a unit type) per unit, or
   `files:<job>`; a job takes all of its keys before it starts and fails if one is held.
   The locks stop two restor processes from stopping and backing up the same compose file
   or unit at once, also when two jobs share only some of their units. Within one run the
