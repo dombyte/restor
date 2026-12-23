@@ -1028,6 +1028,8 @@ Renovate is the only dependency updater (no Dependabot). Its config is written f
 project:
 - `enabledManagers` lists exactly the ecosystems restor has: `gomod` (incl. the Go
   tools), `github-actions`, plus `custom.regex` for the regex manager below.
+- GitHub Actions are pinned to commit digests (`helpers:pinGitHubActionDigests`): a moved
+  tag cannot change what the release runs. Renovate opens the pinning PR.
 - Every pinned version in the repo is tracked. Versions no built-in manager sees get a
   `customManagers` regex; today the `version:` of the golangci-lint action in CI and of
   the goreleaser action in the release (the `github-actions` manager tracks the actions,
