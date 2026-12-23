@@ -28,7 +28,8 @@ Download a package or archive from the
 newer; the packages install it as a recommended dependency.
 
 **restic versions:** restor is tested against restic 0.17.1, the oldest release it
-supports, and 0.19.1, the newest release it was tested with. Every CI run tests both, and
+supports, and the newest release at the time (`newestTested` in
+[`internal/restic/version.go`](internal/restic/version.go)). Every CI run tests both, and
 the newest is raised when restic releases. An older restic is refused before anything is
 stopped. A newer one runs with a warning in the log; please report problems with it.
 Distributions with an older restic (Debian 12 ships 0.14) need the
