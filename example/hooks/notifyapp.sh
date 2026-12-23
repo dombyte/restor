@@ -132,10 +132,12 @@ json() {
 		END { printf "\"" }'
 }
 
+# The URL holds the token: it goes in a curl config file, not in arguments (ps).
 # Notify takes 16 KB of text; a push shows the first 4 KB, the app keeps all of it.
 message=$(printf '%s' "$message" | head -c 15000)
 printf '{"title":%s,"text":%s,"groupType":%s}' \
 	"$(json "$title")" "$(json "$message")" "$(json "restor-$host")" |
 	curl --fail --silent --show-error --max-time 10 --retry 3 --output /dev/null \
-		-H "Content-Type: application/json" --data-binary @- \
-		"https://push.getnotifyapp.com/notify-json/$NOTIFYAPP_ID?token=$NOTIFYAPP_TOKEN"
+		-H "Content-Type: application/json" --data-binary @- -K /dev/fd/3 3<<-CURL
+		url = "https://push.getnotifyapp.com/notify-json/$NOTIFYAPP_ID?token=$NOTIFYAPP_TOKEN"
+	CURL
