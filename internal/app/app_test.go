@@ -226,6 +226,10 @@ func TestHostName(t *testing.T) {
 	assert.Equal(t, "old-nas", h, "repository.host wins")
 	_, err = hostName(config.Repository{}, broken)
 	require.ErrorIs(t, err, ErrNoHostname)
+	require.ErrorIs(t, err, assert.AnError)
+	_, err = hostName(config.Repository{}, func() (string, error) { return "", nil })
+	require.ErrorIs(t, err, ErrNoHostname)
+	assert.NotContains(t, err.Error(), "%!w")
 }
 
 func TestResticSettingsAndEnv(t *testing.T) {
