@@ -47,15 +47,15 @@ summary() {
 		fi
 	done
 	if [ -n "${RESTOR_ERROR:-}" ]; then
-		printf '\n%s\n' "$RESTOR_ERROR" | sed 's/; /\n/g'
+		printf '\n%s\n' "$RESTOR_ERROR" | awk '{ gsub(/; /, "\n") } 1'
 	fi
 	if [ -n "${RESTOR_WARNINGS:-}" ]; then
-		printf '\n⚠️ %s\n' "$RESTOR_WARNINGS" | sed 's/; /\n⚠️ /g'
+		printf '\n⚠️ %s\n' "$RESTOR_WARNINGS" | awk '{ gsub(/; /, "\n⚠️ ") } 1'
 	fi
 }
 
 # warnings prints RESTOR_WARNINGS one per line.
-warnings() { printf '%s' "${RESTOR_WARNINGS:-}" | sed 's/; /\n/g'; }
+warnings() { printf '%s' "${RESTOR_WARNINGS:-}" | awk '{ gsub(/; /, "\n") } 1'; }
 
 if [ -z "${RESTOR_JOB:-}" ]; then
 	# The top-level post or on_failure hook: the whole run in one message.

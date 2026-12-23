@@ -47,7 +47,11 @@ echo >>"$SENT"
 // run runs an example hook as the top-level post hook of a run with the given variables.
 func (h hookEnv) run(t *testing.T, script string, vars ...string) {
 	t.Helper()
-	cmd := exec.Command("/bin/sh", filepath.Join("..", "example", "hooks", script))
+	path := filepath.Join("..", "example", "hooks", script)
+	// Only sh reads the script; opening it here reruns the cached test when it changes.
+	_, err := os.ReadFile(path)
+	require.NoError(t, err)
+	cmd := exec.Command("/bin/sh", path)
 	cmd.Env = append([]string{
 		"PATH=" + h.dir + ":/usr/bin:/bin", "SENT=" + h.log,
 		"RESTOR_HOOKS_CONF=" + filepath.Join(h.dir, "hooks.conf"),
