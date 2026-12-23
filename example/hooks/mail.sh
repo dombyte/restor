@@ -91,10 +91,10 @@ rank() { case "$1" in info) echo 0 ;; warning) echo 1 ;; *) echo 2 ;; esac }
 	fi
 	# RESTOR_ERROR holds every failure, "; "-separated: one per line.
 	if [ -n "${RESTOR_ERROR:-}" ]; then
-		printf 'Errors:\n%s\n\n' "$RESTOR_ERROR" | sed 's/; /\n/g'
+		printf 'Errors:\n%s\n\n' "$RESTOR_ERROR" | awk '{ gsub(/; /, "\n") } 1'
 	fi
 	if [ -n "${RESTOR_WARNINGS:-}" ]; then
-		printf 'Warnings:\n%s\n\n' "$RESTOR_WARNINGS" | sed 's/; /\n/g'
+		printf 'Warnings:\n%s\n\n' "$RESTOR_WARNINGS" | awk '{ gsub(/; /, "\n") } 1'
 	fi
 	echo "Variables of this hook:"
 	env | grep '^RESTOR_' | grep -v '^RESTOR_HOOKS_CONF=' | sort | sed 's/^/  /'
