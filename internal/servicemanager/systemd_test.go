@@ -31,10 +31,10 @@ func TestSystemd_LockKeys(t *testing.T) {
 	d, _, _ := newDeps(t)
 	s, err := NewSystemd(SystemdSettings{Units: []string{"b", "a", "b"}}, d)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"systemd:a", "systemd:b"}, s.LockKeys(), "one key per unit, sorted")
+	assert.Equal(t, []string{"systemd:a.service", "systemd:b.service"}, s.LockKeys(), "one key per unit, sorted")
 	s, err = NewSystemd(SystemdSettings{Units: []string{"a"}, User: true}, d)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"systemd-user:a"}, s.LockKeys(), "user units are others")
+	assert.Equal(t, []string{"systemd-user:a.service"}, s.LockKeys(), "user units are others")
 }
 
 func TestSystemd_Running(t *testing.T) {
@@ -307,4 +307,17 @@ func TestSystemd_RunningUnknownToSystemd(t *testing.T) {
 
 	require.ErrorIs(t, err, errUnitNotFound)
 	assert.ErrorContains(t, err, "b.service")
+}
+
+// systemctl takes "nginx" for "nginx.service", so both must take the same lock.
+func TestSystemd_LockKeysAddTheUnitSuffix(t *testing.T) {
+	t.Parallel()
+	d, _, _ := newDeps(t)
+	s, err := NewSystemd(SystemdSettings{
+		Units: []string{"nginx", "nginx.service", "php8.2-fpm", "data.mount"},
+	}, d)
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"systemd:data.mount", "systemd:nginx.service", "systemd:php8.2-fpm.service",
+	}, s.LockKeys())
 }

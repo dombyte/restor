@@ -146,7 +146,7 @@ func TestCreateServiceManager(t *testing.T) {
 		},
 		{job: config.Job{
 			Type: config.TypeSystemd, Units: []string{"b", "a"}, Scope: config.ScopeUser,
-		}, lockKeys: []string{"systemd-user:a", "systemd-user:b"}},
+		}, lockKeys: []string{"systemd-user:a.service", "systemd-user:b.service"}},
 		{
 			job:      config.Job{Name: "etc", Type: config.TypeFiles},
 			lockKeys: []string{"files:etc"},
