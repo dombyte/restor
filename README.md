@@ -295,7 +295,8 @@ services of a profile need `profiles`). Services that are not running again with
 still counts, so forget and prune run, and the other jobs are not affected (those that
 `require` it are skipped). A unit that is `failed`, or a container that exited, ends the
 wait at once. A container that is `restarting` is stopped like a running one, but does not
-count as started: a service stuck in a restart loop fails its job. With
+count as started: a service stuck in a restart loop fails its job, on every run, and
+jobs that `require` it are skipped. List `services` to leave such a one out. With
 `start_all: true` the backup also starts the job's other services (`services`, or all of
 the compose file / all `units`), so a service that was down comes back up; a failed start
 of those is only a warning and does not fail the job. `start_all` works with `stop: false`
