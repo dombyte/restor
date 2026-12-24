@@ -146,7 +146,7 @@ func TestCreateServiceManager(t *testing.T) {
 		},
 		{job: config.Job{
 			Type: config.TypeSystemd, Units: []string{"b", "a"}, Scope: config.ScopeUser,
-		}, lockKeys: []string{"systemd-user:a", "systemd-user:b"}},
+		}, lockKeys: []string{"systemd-user:a.service", "systemd-user:b.service"}},
 		{
 			job:      config.Job{Name: "etc", Type: config.TypeFiles},
 			lockKeys: []string{"files:etc"},
@@ -226,6 +226,10 @@ func TestHostName(t *testing.T) {
 	assert.Equal(t, "old-nas", h, "repository.host wins")
 	_, err = hostName(config.Repository{}, broken)
 	require.ErrorIs(t, err, ErrNoHostname)
+	require.ErrorIs(t, err, assert.AnError)
+	_, err = hostName(config.Repository{}, func() (string, error) { return "", nil })
+	require.ErrorIs(t, err, ErrNoHostname)
+	assert.NotContains(t, err.Error(), "%!w")
 }
 
 func TestResticSettingsAndEnv(t *testing.T) {
@@ -416,4 +420,17 @@ func TestSourcesLabel(t *testing.T) {
 	assert.Equal(t, `stdin: sh -c "echo 'a'; date"`, sourcesLabel(config.Job{
 		StdinCommand: []string{"sh", "-c", "echo 'a'; date"},
 	}), "an argument with spaces stays one")
+}
+
+// An update that removes or downgrades restic must not be silent: the run-level
+// on_failure hook still runs.
+func TestApp_RunAlertsWithoutUsableRestic(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "alerted")
+	path := writeConfig(t, "version: 2\nrepository: {url: /r}\non_failure: /usr/bin/touch "+
+		marker+"\njobs: {a: {sources: [/a]}}\n")
+	a, err := New(fakeRestic(t, path, "restic 0.17.0 compiled with go1.22"))
+	require.NoError(t, err)
+
+	require.ErrorIs(t, a.Run(context.Background()), ErrResticVersion)
+	assert.FileExists(t, marker)
 }

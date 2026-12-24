@@ -76,6 +76,8 @@ type State interface {
 	Save(job string, services []string) error
 	Load(job string) ([]string, error)
 	Remove(job string) error
+	Jobs() ([]string, error)
+	Path(job string) string
 }
 
 // Runner executes the hook commands with extra environment variables.
@@ -87,10 +89,13 @@ type Runner interface {
 type Settings struct {
 	// Concurrency is how many jobs run at once; 0 is unlimited.
 	Concurrency int
-	// Prune runs prune and unlock after the run when every job has a complete snapshot.
+	// Prune runs prune after the run when every job has a complete snapshot.
 	Prune bool
 	// Check runs check after forget and prune, whatever the jobs' results.
 	Check bool
+	// AllJobs says that the jobs are all the configured ones: a record of stopped
+	// services without a job is then worth a warning.
+	AllJobs bool
 	// DryRun only reports the services each job would stop and runs its backup with the
 	// dry-run flag (in JobSettings.BackupArgs): no locks, hooks, service changes or
 	// maintenance.
@@ -103,7 +108,7 @@ type Settings struct {
 
 // Maintenance selects what Maintain runs.
 type Maintenance struct {
-	// Prune runs prune and unlock.
+	// Prune runs prune.
 	Prune bool
 	// Check runs check.
 	Check bool
@@ -159,9 +164,10 @@ func NewManager(s Settings, jobs []Job, d Deps) (*Manager, error) {
 	return &Manager{s: s, jobs: jobs, d: d}, nil
 }
 
-// Run starts the services an earlier run left stopped, then backs up every job; a job
+// Run starts the services an earlier run left stopped, removes stale repository locks,
+// then backs up every job; a job
 // whose required job failed is skipped and fails. Then it runs forget for the jobs with a
-// retention policy and a complete snapshot, with Prune, prune and unlock when every
+// retention policy and a complete snapshot, with Prune, prune when every
 // snapshot is complete, and with Check, check. A cancelled run does no maintenance. Job
 // failures are logged here and summarized in the returned ErrJobsFailed; recovery,
 // forget, prune, unlock and check failures are only logged. Then the Post hook runs, and
@@ -173,7 +179,7 @@ func (m *Manager) Run(ctx context.Context) error {
 
 	var n notes
 	if !m.s.DryRun {
-		n = m.recoverAll(ctx)
+		n = m.prepare(ctx)
 	}
 	results := m.runJobs(ctx)
 	if ctx.Err() == nil && !m.s.DryRun {
@@ -192,16 +198,33 @@ func (m *Manager) Run(ctx context.Context) error {
 	return nil
 }
 
-// Maintain runs prune and unlock, and check, as mt selects, without any backup or forget
-// (forget belongs to a fresh snapshot), then the run-level hooks. It returns
-// ErrMaintenanceFailed when one of them failed.
+// Abort ends a run that cannot back anything up because of cause: it still starts the
+// services an earlier run left stopped, then runs the run-level hooks with the failure.
+// A dry run does nothing.
+func (m *Manager) Abort(ctx context.Context, cause error) {
+	if m.s.DryRun {
+		return
+	}
+	n := notes{failures: []string{cause.Error()}}
+	n.add(m.recoverAll(ctx))
+	s := m.summarize(commandRun, nil, n)
+	for _, j := range m.jobs { // none was backed up: hooks must not read "maintenance"
+		s.jobs = append(s.jobs, j.Settings.Name)
+		s.failed = append(s.failed, j.Settings.Name)
+	}
+	m.runHooks(ctx, s)
+}
+
+// Maintain removes stale locks, then runs prune and check as mt selects, without any
+// backup or forget (forget belongs to a fresh snapshot), then the run-level hooks. It
+// returns ErrMaintenanceFailed when one of them failed.
 func (m *Manager) Maintain(ctx context.Context, mt Maintenance) error {
 	if !mt.Prune && !mt.Check {
 		return ErrNothingToMaintain
 	}
 	m.d.Log.Info().Bool("prune", mt.Prune).Bool("check", mt.Check).
 		Msg("starting maintenance")
-	var n notes
+	n := m.unlock(ctx)
 	if mt.Prune {
 		n.add(m.prune(ctx))
 	}
@@ -296,6 +319,17 @@ func (m *Manager) failedRequirement(s *schedule, results []result, i int) string
 	return ""
 }
 
+// prepare runs what comes before the jobs: it starts the services left stopped, warns
+// about records without a job and removes stale repository locks.
+func (m *Manager) prepare(ctx context.Context) notes {
+	n := m.recoverAll(ctx)
+	if m.s.AllJobs {
+		n.add(m.orphans())
+	}
+	n.add(m.unlock(ctx))
+	return n
+}
+
 // recoverAll starts the services that an earlier run stopped and never started again,
 // before any job runs.
 func (m *Manager) recoverAll(ctx context.Context) notes {
@@ -312,6 +346,32 @@ func (m *Manager) recoverAll(ctx context.Context) notes {
 		} else if len(services) > 0 {
 			n.add(m.recoverJob(ctx, j))
 		}
+	}
+	return n
+}
+
+// orphans warns about records of stopped services that belong to no job (it was renamed
+// or removed): nothing starts those services any more.
+func (m *Manager) orphans() notes {
+	names, err := m.d.State.Jobs()
+	if err != nil {
+		m.d.Log.Warn().Err(err).Msg("cannot read every record of stopped services")
+	}
+	var n notes
+	for _, name := range names {
+		if slices.ContainsFunc(m.jobs, func(j Job) bool { return j.Settings.Name == name }) {
+			continue
+		}
+		services, err := m.d.State.Load(name)
+		if err != nil || len(services) == 0 {
+			continue // unreadable ones were reported above
+		}
+		msg := fmt.Sprintf("%s: stopped services (%s) recorded for a job this config does "+
+			"not have: renamed, removed, or a job of another config that may be running "+
+			"now; if it is not, start them and delete %s",
+			name, strings.Join(services, ", "), m.d.State.Path(name))
+		m.d.Log.Warn().Msg(msg)
+		n.warnings = append(n.warnings, msg)
 	}
 	return n
 }
@@ -337,17 +397,35 @@ func (m *Manager) recoverJob(ctx context.Context, j Job) notes {
 	n := notes{warnings: []string{
 		j.Settings.Name + ": " + msg + ": " + strings.Join(services, ", "),
 	}}
-	if err := m.startServices(ctx, r, services); err != nil {
-		err = fmt.Errorf("backup: %s: restart services an earlier run left stopped: %w",
-			j.Settings.Name, err)
+	if err := m.startRecorded(ctx, r, services); err != nil {
+		err = fmt.Errorf("backup: %s: restart services an earlier run left stopped "+
+			"(to give up, start them by hand and delete %s): %w",
+			j.Settings.Name, m.d.State.Path(j.Settings.Name), err)
 		r.log.Error().Err(err).Msg("recovery failed")
 		n.failures = append(n.failures, err.Error())
 	}
 	return n
 }
 
+// startRecorded starts the services of a record together, else one by one: compose
+// starts none when one name no longer exists, which must not keep the others down.
+func (m *Manager) startRecorded(ctx context.Context, r *jobRun, services []string) error {
+	err := m.startServices(ctx, r, services)
+	if err == nil || len(services) == 1 {
+		return err
+	}
+	var errs []error
+	for _, s := range services {
+		if ctx.Err() != nil {
+			return err
+		}
+		errs = append(errs, m.startServices(ctx, r, []string{s}))
+	}
+	return errors.Join(errs...)
+}
+
 // maintain runs forget for the jobs with a retention policy and a complete snapshot,
-// then one prune and unlock when every job has one, then check. They run after all
+// then one prune when every job has one, then check. They run after all
 // backups because they need exclusive repository locks. A failed or incomplete backup
 // keeps its job's history and skips prune, so a broken run never removes data; services
 // that did not come back fail their job, but not its backup.
@@ -362,7 +440,7 @@ func (m *Manager) maintain(ctx context.Context, results []result) notes {
 	return n
 }
 
-// pruneIfComplete runs prune and unlock when every job has a complete snapshot.
+// pruneIfComplete runs prune when every job has a complete snapshot.
 func (m *Manager) pruneIfComplete(ctx context.Context, results []result) notes {
 	for _, r := range results {
 		if r.backup != outcomeComplete {
@@ -422,20 +500,25 @@ func (m *Manager) forget(ctx context.Context, s JobSettings) error {
 	return nil
 }
 
-// prune runs prune and unlock for the whole repository; failures are logged and returned.
-func (m *Manager) prune(ctx context.Context) notes {
-	var n notes
-	if err := m.d.Restic.Prune(ctx); err != nil {
-		m.d.Log.Error().Err(err).Msg("prune failed")
-		n.failures = append(n.failures, err.Error())
-	} else {
-		m.d.Log.Info().Msg("prune completed")
-	}
+// unlock removes the stale repository locks a killed run or a power loss left behind,
+// before anything needs the repository: restic never removes them itself, and a stale
+// exclusive lock would fail every backup.
+func (m *Manager) unlock(ctx context.Context) notes {
 	if err := m.d.Restic.Unlock(ctx); err != nil {
 		m.d.Log.Error().Err(err).Msg("unlock failed")
-		n.failures = append(n.failures, err.Error())
+		return notes{failures: []string{err.Error()}}
 	}
-	return n
+	return notes{}
+}
+
+// prune runs prune for the whole repository; a failure is logged and returned.
+func (m *Manager) prune(ctx context.Context) notes {
+	if err := m.d.Restic.Prune(ctx); err != nil {
+		m.d.Log.Error().Err(err).Msg("prune failed")
+		return notes{failures: []string{err.Error()}}
+	}
+	m.d.Log.Info().Msg("prune completed")
+	return notes{}
 }
 
 // runHooks runs the run-level post hook, then the on_failure hook when anything failed.

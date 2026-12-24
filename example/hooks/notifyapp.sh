@@ -50,15 +50,15 @@ summary() {
 		fi
 	done
 	if [ -n "${RESTOR_ERROR:-}" ]; then
-		printf '\n%s\n' "$RESTOR_ERROR" | sed 's/; /\n/g'
+		printf '\n%s\n' "$RESTOR_ERROR" | awk '{ gsub(/; /, "\n") } 1'
 	fi
 	if [ -n "${RESTOR_WARNINGS:-}" ]; then
-		printf '\n⚠️ %s\n' "$RESTOR_WARNINGS" | sed 's/; /\n⚠️ /g'
+		printf '\n⚠️ %s\n' "$RESTOR_WARNINGS" | awk '{ gsub(/; /, "\n⚠️ ") } 1'
 	fi
 }
 
 # warnings prints RESTOR_WARNINGS one per line.
-warnings() { printf '%s' "${RESTOR_WARNINGS:-}" | sed 's/; /\n/g'; }
+warnings() { printf '%s' "${RESTOR_WARNINGS:-}" | awk '{ gsub(/; /, "\n") } 1'; }
 
 if [ -z "${RESTOR_JOB:-}" ]; then
 	# The top-level post or on_failure hook: the whole run in one message.
@@ -132,10 +132,12 @@ json() {
 		END { printf "\"" }'
 }
 
+# The URL holds the token: it goes in a curl config file, not in arguments (ps).
 # Notify takes 16 KB of text; a push shows the first 4 KB, the app keeps all of it.
 message=$(printf '%s' "$message" | head -c 15000)
 printf '{"title":%s,"text":%s,"groupType":%s}' \
 	"$(json "$title")" "$(json "$message")" "$(json "restor-$host")" |
 	curl --fail --silent --show-error --max-time 10 --retry 3 --output /dev/null \
-		-H "Content-Type: application/json" --data-binary @- \
-		"https://push.getnotifyapp.com/notify-json/$NOTIFYAPP_ID?token=$NOTIFYAPP_TOKEN"
+		-H "Content-Type: application/json" --data-binary @- -K /dev/fd/3 3<<-CURL
+		url = "https://push.getnotifyapp.com/notify-json/$NOTIFYAPP_ID?token=$NOTIFYAPP_TOKEN"
+	CURL

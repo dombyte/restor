@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -60,6 +62,14 @@ func (s *memState) Remove(job string) error {
 	return nil
 }
 
+func (s *memState) Jobs() ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Sorted(maps.Keys(s.records)), nil
+}
+
+func (s *memState) Path(job string) string { return "/state/" + job }
+
 func (s *memState) get(job string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -96,6 +106,10 @@ func (f *fixture) manager(t *testing.T, s Settings, jobs ...Job) *Manager {
 	t.Helper()
 	m, err := NewManager(s, jobs, f.deps())
 	require.NoError(t, err)
+	if !s.DryRun {
+		// Every run and maintenance unlocks first; an earlier expectation of a test wins.
+		f.restic.EXPECT().Unlock(mock.Anything).Return(nil).Maybe()
+	}
 	return m
 }
 

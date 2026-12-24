@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 
 	"github.com/dombyte/restor/internal/util"
@@ -22,6 +23,8 @@ const (
 	// rootDir keeps root's records across reboots: a container stopped with
 	// `compose stop` stays stopped after a reboot, also with restart: unless-stopped.
 	rootDir = "/var/lib/restor"
+	// recordExt is the extension of the record files.
+	recordExt = ".json"
 
 	dirMode  fs.FileMode = 0o700
 	fileMode fs.FileMode = 0o600
@@ -145,18 +148,56 @@ func (s *Store) Load(job string) ([]string, error) {
 	if err := s.ensureDir(); err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(s.path(job))
+	r, err := read(s.path(job))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("state: %s: %w", job, err)
 	}
-	var r record
-	if err := json.Unmarshal(data, &r); err != nil {
-		return nil, fmt.Errorf("state: %s: %s: %w", job, s.path(job), err)
-	}
 	return r.Services, nil
+}
+
+// Jobs returns the sorted names of the jobs that have a record. A record that cannot be
+// read is reported in the error; the others are returned all the same.
+func (s *Store) Jobs() ([]string, error) {
+	if err := s.ensureDir(); err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return nil, fmt.Errorf("state: %w", err)
+	}
+	var jobs []string
+	var errs []error
+	for _, e := range entries {
+		if filepath.Ext(e.Name()) != recordExt {
+			continue
+		}
+		r, err := read(filepath.Join(s.dir, e.Name()))
+		switch {
+		case errors.Is(err, fs.ErrNotExist): // removed by another run meanwhile
+		case err != nil:
+			errs = append(errs, fmt.Errorf("state: %w", err))
+		default:
+			jobs = append(jobs, r.Job)
+		}
+	}
+	slices.Sort(jobs)
+	return jobs, errors.Join(errs...)
+}
+
+// read decodes the record file at path.
+func read(path string) (record, error) {
+	var r record
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return r, err
+	}
+	if err := json.Unmarshal(data, &r); err != nil {
+		return r, fmt.Errorf("%s: %w", path, err)
+	}
+	return r, nil
 }
 
 // Remove deletes the record of job; a missing one is not an error.
@@ -173,7 +214,7 @@ func (s *Store) Path(job string) string { return s.path(job) }
 // path maps a job name to its file; hashing keeps any name a plain file name.
 func (s *Store) path(job string) string {
 	sum := sha256.Sum256([]byte(job))
-	return filepath.Join(s.dir, hex.EncodeToString(sum[:])+".json")
+	return filepath.Join(s.dir, hex.EncodeToString(sum[:])+recordExt)
 }
 
 // ensureDir creates the state directory and checks that only this user can change it.

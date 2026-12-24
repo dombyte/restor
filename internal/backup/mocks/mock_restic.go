@@ -87,22 +87,22 @@ func (_e *MockRestic_Expecter) Backup(ctx any, tag any, sources any, args any) *
 }
 
 func (_c *MockRestic_Backup_Call) Run(run func(ctx context.Context, tag string, sources []string, args []string)) *MockRestic_Backup_Call {
-	_c.Call.Run(func(args mock.Arguments) {
+	_c.Call.Run(func(args1 mock.Arguments) {
 		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
+		if args1[0] != nil {
+			arg0 = args1[0].(context.Context)
 		}
 		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
+		if args1[1] != nil {
+			arg1 = args1[1].(string)
 		}
 		var arg2 []string
-		if args[2] != nil {
-			arg2 = args[2].([]string)
+		if args1[2] != nil {
+			arg2 = args1[2].([]string)
 		}
 		var arg3 []string
-		if args[3] != nil {
-			arg3 = args[3].([]string)
+		if args1[3] != nil {
+			arg3 = args1[3].([]string)
 		}
 		run(
 			arg0,
@@ -206,18 +206,18 @@ func (_e *MockRestic_Expecter) Forget(ctx any, tag any, args any) *MockRestic_Fo
 }
 
 func (_c *MockRestic_Forget_Call) Run(run func(ctx context.Context, tag string, args []string)) *MockRestic_Forget_Call {
-	_c.Call.Run(func(args mock.Arguments) {
+	_c.Call.Run(func(args1 mock.Arguments) {
 		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
+		if args1[0] != nil {
+			arg0 = args1[0].(context.Context)
 		}
 		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
+		if args1[1] != nil {
+			arg1 = args1[1].(string)
 		}
 		var arg2 []string
-		if args[2] != nil {
-			arg2 = args[2].([]string)
+		if args1[2] != nil {
+			arg2 = args1[2].([]string)
 		}
 		run(
 			arg0,

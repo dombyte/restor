@@ -71,7 +71,7 @@ type Options struct {
 	Hostname func() (string, error)
 	// DryRun makes Run report what it would stop and back up, without changing anything.
 	DryRun bool
-	// SkipPrune and SkipCheck leave out prune and unlock, or check, in Run and Maintain.
+	// SkipPrune and SkipCheck leave out prune, or check, in Run and Maintain.
 	SkipPrune, SkipCheck bool
 }
 
@@ -130,25 +130,30 @@ func hostName(r config.Repository, hostname func() (string, error)) (string, err
 		return r.Host, nil
 	}
 	h, err := hostname()
-	if err != nil || h == "" {
+	switch {
+	case err != nil:
 		return "", fmt.Errorf("%w (set repository.host): %w", ErrNoHostname, err)
+	case h == "":
+		return "", fmt.Errorf("%w (set repository.host): it is empty", ErrNoHostname)
 	}
 	return h, nil
 }
 
-// Run checks the restic version, then runs one backup cycle.
+// Run checks the restic version, then runs one backup cycle. Without a usable restic the
+// manager only recovers stopped services and reports the failure.
 func (a *App) Run(ctx context.Context) error {
 	if len(a.plan.Jobs) == 0 {
 		return ErrNoJobs
 	}
 	logJobs(a.log, a.plan.Jobs)
 	if err := a.checkRestic(ctx); err != nil {
+		a.manager.Abort(ctx, err)
 		return err
 	}
 	return a.manager.Run(ctx)
 }
 
-// Maintain checks the restic version, then runs prune and unlock, and check, without
+// Maintain checks the restic version, then runs unlock, prune and check, without
 // backups (unless SkipPrune or SkipCheck leave one out): `restor maintain` on a schedule
 // of its own.
 func (a *App) Maintain(ctx context.Context) error {
@@ -471,7 +476,7 @@ func createManager(plan *config.Plan, o Options, d managerDeps) (*backup.Manager
 	return backup.NewManager(backup.Settings{
 		Concurrency: plan.Concurrency, Prune: plan.Repository.Prune && !o.SkipPrune,
 		Check: plan.Repository.Check && !o.SkipCheck, DryRun: o.DryRun, Post: plan.Post,
-		OnFailure: plan.OnFailure,
+		AllJobs: len(o.Jobs) == 0, OnFailure: plan.OnFailure,
 	}, jobs, backup.Deps{
 		Restic: d.restic, Locker: locker, State: records, Hooks: d.runner,
 		Log: component(d.log, "backup"),

@@ -31,11 +31,13 @@ restor orchestrates **restic** backups of several **jobs** on one host.
   that it `requires`) have finished, and is skipped as failed when a job it `requires`
   failed; at most `concurrency` jobs run at once (1 = one after another, 0 = all), and
   jobs that share a compose file or systemd unit never run together.
+- **Unlock:** every run (and `maintain`) removes stale repository locks (`restic unlock`)
+  before the jobs: restic never removes them itself.
 - **After all jobs:** `restic forget --group-by=host --host=<host> --tag=<job> <keep>` per
   job, then one
-  repository-wide `restic prune` and `restic unlock` (only with `repository.prune`), then
+  repository-wide `restic prune` (only with `repository.prune`), then
   `restic check` (only with `repository.check`); the run-level post hook, then the run-level on_failure hook when anything failed.
-- **`restor maintain`:** prune + unlock and check without backups or forget, for a
+- **`restor maintain`:** unlock, prune and check without backups or forget, for a
   schedule of their own; **`restor run --dry-run`:** only reports the services each job
   would stop and runs `restic backup --dry-run`.
 - **Runtime:** a single CLI binary that runs **on the host** as a oneshot systemd service
@@ -93,7 +95,7 @@ go tool mockery                                           # regenerate mocks (.m
 make build                                                # ./restor with version info (ldflags)
 ./restor run --config config.yaml [--debug] [job...]     # run one backup cycle
 ./restor run --dry-run                                    # what a run would stop and back up
-./restor maintain [--skip-prune] [--skip-check]           # prune, unlock and check only
+./restor maintain [--skip-prune] [--skip-check]           # unlock, prune and check only
 ./restor validate --config config.yaml                    # check config, print job order
 ./restor restic --config config.yaml snapshots            # restic with repo + env file
 ./restor version                                          # build info (also --version, -v)
@@ -224,10 +226,10 @@ restor itself has no data store. What it writes, and who writes it:
 
 - **restic repository:** one repository (`repository.url`) shared by all jobs. Snapshots
   are separated by the tag `<job name>`. `backup` runs per job (several at once with
-  `concurrency` ≠ 1; restic allows concurrent backups). `forget`, `prune`, `unlock` and
-  `check` run
-  **only in `Manager`, sequentially, after all backups**, because they need exclusive
-  repository locks.
+  `concurrency` ≠ 1; restic allows concurrent backups). `forget`, `prune` and `check`
+  run **only in `Manager`, sequentially, after all backups**, because they need exclusive
+  repository locks. `unlock` runs in `Manager` before the backups: it removes only stale
+  locks, and a stale exclusive lock (power loss during prune) would fail every backup.
 - **Lock files:** `lock.Locker` holds an `flock(2)` on `<lock dir>/<sha256 of key>.lock`
   (opened with `O_NOFOLLOW`; content: PID and key, for humans only). The kernel releases
   the lock when the holder exits, so there are no stale locks; the files are never
@@ -237,7 +239,8 @@ restor itself has no data store. What it writes, and who writes it:
   `restor-<uid>` in the temp dir; it is refused unless it is a real directory owned by the
   user and not writable by others (`ErrUnsafeDir`). The keys come from the service manager
   (`LockKeys`), prefixed with the kind of service: `compose:<file>`, one
-  `systemd:<unit>` (`systemd-user:<unit>` for the user manager) per unit, or
+  `systemd:<unit>` (`systemd-user:<unit>` for the user manager; `.service` added to a name
+  without a unit type) per unit, or
   `files:<job>`; a job takes all of its keys before it starts and fails if one is held.
   The locks stop two restor processes from stopping and backing up the same compose file
   or unit at once, also when two jobs share only some of their units. Within one run the
@@ -255,17 +258,19 @@ restor itself has no data store. What it writes, and who writes it:
 
 - **State records:** `state.Store` keeps one file per job,
   `<state dir>/<sha256 of job>.json` (`{"job", "services"}`), written to a temporary file,
-  synced and renamed. A job saves the services it is about to stop before the stop and
-  removes the record once `startServices` saw them running; a failed or timed-out start
-  keeps it. The state dir (`state.DefaultDir`) is `/var/lib/restor` for root,
+  synced and renamed. Before the stop, a job saves the services it is about to stop next
+  to those already recorded; once `startServices` saw services running, it removes them
+  (and the record when none is left). A failed or timed-out start keeps them. The state dir (`state.DefaultDir`) is `/var/lib/restor` for root,
   `$XDG_STATE_HOME/restor` or `~/.local/state/restor` for other users, else the lock dir
   (lost at a reboot); it persists because `compose stop` leaves containers stopped after
   a reboot, also with `restart: unless-stopped`. Same safety checks as the lock dir
   (`state.ErrUnsafeDir`). Before the jobs, `Manager.recoverAll` loads every job's record
   (without a lock), and for one that exists takes the job's locks, reads it again and
   starts the services: a lock that another process holds means that run owns the record.
-  A recovery is a run-level warning, a failed one a run-level failure (`RESTOR_ERROR`,
-  on_failure), and the record stays for the next run. Not in a dry run.
+  Services that do not start together are started one by one (compose starts
+  none when one name is gone). A recovery is a run-level warning, a failed one a run-level failure (`RESTOR_ERROR`,
+  on_failure), and the record stays for the next run. A run of all jobs also warns about records that
+  belong to no job (renamed or removed), naming the file (`State.Jobs`). Not in a dry run.
 
 ## 6. Lifecycle
 
@@ -283,19 +288,20 @@ restor is a **oneshot** process: one `restor run` = one backup cycle, then exit.
    invalid config is logged one line per problem.
 3. `App.Run`: a config without jobs fails here (`app.ErrNoJobs`; it is valid for the
    commands that only need the repository); `restic version` must succeed and be at least the oldest supported release
-   (`restic.Supported`), before any service is stopped; a release newer than the newest
+   (`restic.Supported`), before any service is stopped (else `Manager.Abort`: recovery of
+   stopped services and the run-level hooks with the error and every job failed, then exit 1); a release newer than the newest
    tested one is logged as a warning and runs.
-4. `Manager.Run`: start the services earlier runs left stopped (section 5), run the jobs
-   as the schedule allows; when the run was not cancelled:
+4. `Manager.Run`: start the services earlier runs left stopped (section 5), `unlock`, run the
+   jobs as the schedule allows; when the run was not cancelled:
    forget each job that has a complete snapshot and a `keep`, then, with
-   `repository.prune` and only when every job has a complete snapshot, one prune + unlock
+   `repository.prune` and only when every job has a complete snapshot, one prune
    (only if at least one job forgot); with `repository.check` one check, whatever the
    jobs' results. Then the run-level post hook, and the run-level on_failure hook when a
-   job, forget, prune, unlock or check failed.
+   job, forget, prune, unlock or check failed (not in a dry run).
 5. Exit code: 0 when every job backed up; 1 when config failed, there are no jobs,
    restic is missing or too old, any job failed or the run was cancelled. Forget, prune,
    unlock, check and hook failures are logged but do **not** change the exit code; after a failed or incomplete job only
-   its forget, prune and unlock are skipped (warnings), and a cancelled run does no
+   its forget and the prune are skipped (warnings), and a cancelled run does no
    maintenance. `restor restic` exits with restic's exit code.
 
 ### Failure handling per job
@@ -405,7 +411,8 @@ restor is a **oneshot** process: one `restor run` = one backup cycle, then exit.
 - `$VAR`, `${VAR}` and `${VAR:-default}` in scalar values (not keys) are expanded once at
   load time from the **process** environment; `$$` is a literal `$`. A variable without
   a default that is unset or empty is an error with the field path and line (`getenv`
-  cannot tell the two apart; `${VAR:-}` allows empty). A plain scalar is re-typed after
+  cannot tell the two apart; `${VAR:-}` allows empty). A `${` without `}` and an empty `${}`
+  are errors (`os.Expand` would drop them). A plain scalar is re-typed after
   expansion, so `${LIMIT}` can fill a number.
 - Relative `repository.env_file`, `include`, `compose_file`, `sources` and
   `exclude_file` are resolved against the directory of the config file, a job file's
@@ -470,9 +477,9 @@ restor is a **oneshot** process: one `restor run` = one backup cycle, then exit.
   `--dry-run`: no recovery, locks, hooks, service changes or maintenance; each job logs
   the services it would stop (`Services.Running`) and runs `restic backup --dry-run`
   (`BackupFlags.DryRun`); exit code as for a run. `--skip-prune` and `--skip-check` turn
-  off the configured prune + unlock and check for this run.
+  off the configured prune and check for this run.
 - `restor maintain [--skip-prune] [--skip-check]`: checks the restic version, then
-  `Manager.Maintain`: prune + unlock and check, whatever `repository.prune`/`check` say
+  `Manager.Maintain`: unlock, then prune and check, whatever `repository.prune`/`check` say
   (both skipped = `backup.ErrNothingToMaintain`), no backup and no forget (forget belongs
   to a fresh snapshot), then the run-level hooks with `RESTOR_COMMAND=maintain` and empty
   job lists. Exit 1 when one of them failed (`backup.ErrMaintenanceFailed`). Works
@@ -568,15 +575,18 @@ restor is a **oneshot** process: one `restor run` = one backup cycle, then exit.
   lists only running containers without it, podman-compose always lists all and may not
   know the flag); a service is running when one of its containers has `State` `running`
   (Docker JSON lines or a JSON array; podman-compose via the
-  `com.docker.compose.service` label), `restarting` is not running, and `exited`/`dead`
-  without a running container ends a start (`errStartFailed`). `config --services` runs
+  `com.docker.compose.service` label), a `restarting` container is up before the backup and until the stop is done (it can
+  write at any time) but not started, and `exited`/`dead`
+  without a running or restarting container ends a start (`errStartFailed`). `config --services` runs
   only when a requested service has no container in `ps` (to tell a stopped service from
   a typo) or none are requested.
 - systemd: `systemctl [--user] stop|start <units>` (stop ignores "not running"/"not
   loaded"); state from `systemctl is-active <units>`. Up (running before the backup, and
   not yet stopped) = `active`, `activating`, `deactivating`, `reloading` or `refreshing`;
   started = all `active`, or `inactive` for a `Type=oneshot` unit; a `failed` unit ends the
-  start at once (`errStartFailed`) (`systemctl start`
+  start at once (`errStartFailed`); when a unit is not up, `systemctl show
+  --property=LoadState` must not say `not-found` for any of them (`is-active` reports a
+  misspelled unit as `inactive`), else the job fails (`systemctl start`
   waits until it has run and fails when it failed; the type comes from
   `systemctl show --property=Type <units>`, queried once when a unit is inactive). A
   `Type=simple` unit is `active` as soon as its process runs, so a crash a few seconds
@@ -632,9 +642,10 @@ restor is a **oneshot** process: one `restor run` = one backup cycle, then exit.
   and `RESTOR_ERROR` read `Fatal: …`, not `{"message_type":"exit_error",…}`.
 - `restic [global] forget --group-by=host --host=<host> --tag=<job> [keep flags]`; keep flags
   `--keep-last=` … `--keep-yearly=`, `--keep-within…=` and `--keep-tag=`.
-- `restic [global] prune [--max-unused=]` and `restic [global] unlock`.
-- `restic [global] check [--read-data-subset=]` (`restic.CheckFlags`), after prune and
-  unlock; it also runs when a job failed or prune was skipped.
+- `restic [global] unlock` before the jobs and at the start of `maintain`; `restic
+  [global] prune [--max-unused=]` after forget.
+- `restic [global] check [--read-data-subset=]` (`restic.CheckFlags`), after prune; it
+  also runs when a job failed or prune was skipped.
 - `restic version` before a run (`restic.ParseVersion` reads `restic X.Y.Z`): below
   `restic.Supported`'s oldest release (0.17.1) the run fails, above its newest tested one
   it warns.
@@ -954,7 +965,8 @@ Allowed package-level variables: `Err…` sentinels, and build info set by the l
 ## 13. Testing
 
 - stdlib `testing` + testify (`require` for preconditions, `assert` for checks) + mockery.
-- Every interface has a mockery mock, generated into `<pkg>/mocks` from `.mockery.yaml`;
+- Interfaces have mockery mocks (`util.Clock` has the fake `util/clocktest` instead),
+  generated into `<pkg>/mocks` from `.mockery.yaml`;
   mocks are never hand-edited and CI fails if they drift.
 - Table-driven tests with named cases; `t.Parallel()` where there is no shared state.
 - Unit tests use no real commands (`restic`, `docker`, `podman`, `systemctl`), no network,
@@ -964,6 +976,8 @@ Allowed package-level variables: `Err…` sentinels, and build info set by the l
 - `cmd/integration_test.go` drives the CLI end to end (`run`, `validate`, `snapshots`
   with jobs, `--all` and without jobs, `restore` dry run, `--target`, `--in-place`,
   `--target /`, the `restic` passthrough) against a local repository.
+- `cmd/hooks_test.go` runs the example hooks with `sh` and fake `curl`, `sendmail` and
+  `hostname`: a changed `RESTOR_*` variable or hook shows up here.
 - `internal/app/integration_test.go` runs the restic on `PATH` against local repositories
   (`make integration`; `make integration-oldest` with the oldest supported release, which
   CI tests too): one subtest per restic feature restor uses (every backup, forget,
@@ -1015,6 +1029,8 @@ Renovate is the only dependency updater (no Dependabot). Its config is written f
 project:
 - `enabledManagers` lists exactly the ecosystems restor has: `gomod` (incl. the Go
   tools), `github-actions`, plus `custom.regex` for the regex manager below.
+- GitHub Actions are pinned to commit digests (`helpers:pinGitHubActionDigests`): a moved
+  tag cannot change what the release runs. Renovate opens the pinning PR.
 - Every pinned version in the repo is tracked. Versions no built-in manager sees get a
   `customManagers` regex; today the `version:` of the golangci-lint action in CI and of
   the goreleaser action in the release (the `github-actions` manager tracks the actions,

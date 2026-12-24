@@ -28,7 +28,8 @@ Download a package or archive from the
 newer; the packages install it as a recommended dependency.
 
 **restic versions:** restor is tested against restic 0.17.1, the oldest release it
-supports, and 0.19.1, the newest release it was tested with. Every CI run tests both, and
+supports, and the newest release at the time (`newestTested` in
+[`internal/restic/version.go`](internal/restic/version.go)). Every CI run tests both, and
 the newest is raised when restic releases. An older restic is refused before anything is
 stopped. A newer one runs with a warning in the log; please report problems with it.
 Distributions with an older restic (Debian 12 ships 0.14) need the
@@ -89,7 +90,7 @@ restor run                      # back up every job, then forget, prune and chec
 restor run web db               # only these jobs (their order among each other is kept)
 restor run --dry-run            # show what would be stopped and backed up, change nothing
 restor run --skip-check         # this time without check (also --skip-prune)
-restor maintain                 # prune, unlock and check only, no backups (see below)
+restor maintain                 # unlock, prune and check only, no backups (see below)
 restor validate                 # check the config, print the jobs in start order and
                                 # each retention policy once, with the jobs using it
 restor snapshots                # list the snapshots of every job
@@ -111,11 +112,12 @@ writes one JSON object per line instead, for log collectors.
 
 `restor run` exits 0 when every job was backed up and 1 when the config is invalid, a job
 failed (also when its services did not come back) or the run was cancelled. A failed
-forget, prune or check is logged and runs the
+unlock, forget, prune or check is logged and runs the
 top-level `on_failure` hook; a failed `post` or `on_failure` hook is only logged. Neither
 changes the exit code. `restor maintain` exits 1 when prune, unlock or check failed.
 Before anything is stopped, it checks
-that `restic` is installed and supported (see below). `restor snapshots`,
+that `restic` is installed and supported (see below); if not, `restor run` still starts
+services an earlier run left stopped and runs the top-level hooks, then exits 1. `restor snapshots`,
 `restor restore` and `restor restic` exit with restic's exit code.
 
 On SIGINT, SIGTERM or SIGHUP (a closed SSH session) restor stops the running backups,
@@ -134,7 +136,9 @@ boot finds the services running.
 again. When a run ends in between (killed after its shutdown timeout, out of memory, a
 power loss), the next run starts those services first, warns about it in the log and in
 `RESTOR_WARNINGS`, and only then backs up. Until they start, the record stays and every
-run tries again.
+run tries again; the error names the record file, to delete when you give up on it
+(e.g. after `compose down`). A renamed or removed job leaves its record behind: a `restor run` of all
+jobs warns about it and names the file, so you can start the services and delete it.
 
 ## Configuration
 
@@ -290,13 +294,16 @@ services of a profile need `profiles`). Services that are not running again with
 `start_timeout` fail the job: its `on_failure` hook runs and the run exits 1. Its snapshot
 still counts, so forget and prune run, and the other jobs are not affected (those that
 `require` it are skipped). A unit that is `failed`, or a container that exited, ends the
-wait at once. A container that is `restarting` does not count as running. With
+wait at once. A container that is `restarting` is stopped like a running one, but does not
+count as started: a service stuck in a restart loop fails its job, on every run, and
+jobs that `require` it are skipped. List `services` to leave such a one out. With
 `start_all: true` the backup also starts the job's other services (`services`, or all of
 the compose file / all `units`), so a service that was down comes back up; a failed start
 of those is only a warning and does not fail the job. `start_all` works with `stop: false`
 too. Compose `start` does not create containers that were removed (`down`), and one-shot
 services (init containers, `Type=oneshot` units) run again, so list `services` when the
-project has some. After a cancel only the stopped services are started. A systemd unit
+project has some. After a cancel only the stopped services are started. A unit that systemd
+does not know (a typo in `units`) fails the job before anything is stopped. A systemd unit
 counts as started once `systemctl is-active` reports `active`, a `Type=oneshot` unit also
 once it has run (`inactive`). Services count as started only when two checks half a
 second apart see them running, so one that crashes at once (a container that exits, a
@@ -381,11 +388,15 @@ at debug level, and hooks do not see the env file.
 **Retention:** after all backups, every job with `keep` and a complete snapshot runs
 `restic forget --group-by=host --host=<host> --tag=<job>`, so each job's snapshots on this
 host are one group, also when its `sources` or `tags` change, and the snapshots that
-other hosts save into the same repository are never touched. With `repository.prune`, one `prune` and
-`unlock` follow, but only when every job of the run has a complete snapshot: a job that
+other hosts save into the same repository are never touched. With `repository.prune`, one `prune`
+follows, but only when every job of the run has a complete snapshot: a job that
 failed, or whose snapshot is incomplete (restic could not read some files), keeps its
 history and prune waits for a better run. A run that `skip_if_unchanged` skipped counts as
 complete.
+
+**Stale locks:** a killed run or a power loss can leave a lock in the repository, and
+restic does not remove it by itself. Every run and `restor maintain` therefore start with
+`restic unlock`, which removes only locks whose process is gone or too old.
 
 **Check:** with `repository.check: true`, every run ends its maintenance with one
 `restic check`, also after failed jobs, so damage to the repository is found before a
@@ -394,7 +405,7 @@ restore needs it. `check_read_data_subset` also reads back part of the data (`5%
 failed prune: it is logged, the run summary says `failed` and the top-level `on_failure`
 hook runs, but the exit code stays 0 when every job backed up.
 
-**Maintenance on its own schedule:** `restor maintain` runs `prune` and `unlock`, then
+**Maintenance on its own schedule:** `restor maintain` runs `unlock`, `prune` and
 `check` (with `max_unused` and `check_read_data_subset`), without backups or forget,
 whatever `repository.prune` and `repository.check` say; `--skip-prune` or `--skip-check`
 leave one out. For a weekly check that reads part of the data next to daily backups, set

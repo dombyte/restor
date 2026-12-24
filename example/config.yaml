@@ -66,7 +66,7 @@ repository:
   # instead of failing at once. Default: do not wait.
   retry_lock: 10m
 
-  # Run "restic prune" (and "unlock") once after all jobs. It only runs when every job of
+  # Run "restic prune" once after all jobs. It only runs when every job of
   # the run has a complete snapshot, so a broken run never removes data.
   # Forgetting old snapshots does not depend on this: every job with "keep" is forgotten
   # after its own complete backup.

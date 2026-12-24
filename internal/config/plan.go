@@ -56,9 +56,8 @@ type Job struct {
 	// Name is the lowercase job name and the restic tag.
 	Name string
 	// Type is TypeFiles, TypeDockerCompose, TypePodmanCompose or TypeSystemd.
-	Type        string
-	ComposeFile string
-	// ComposeFiles are ComposeFile and the override file Compose would load with it.
+	Type string
+	// ComposeFiles are compose_file and the override file Compose would load with it.
 	ComposeFiles []string
 	// Profiles and ProjectName are passed to every compose command.
 	Profiles    []string
@@ -218,7 +217,7 @@ func (f *File) job(name string, j JobConfig, after []string) Job {
 		return time.Duration(pick(job, def, Duration(fallback)))
 	}
 	return Job{
-		Name: name, Type: j.Type, ComposeFile: j.ComposeFile,
+		Name: name, Type: j.Type,
 		ComposeFiles: composeFiles(j.ComposeFile), Profiles: j.Profiles,
 		ProjectName: j.ProjectName, Units: j.Units,
 		Scope: or(j.Scope, ScopeSystem), Services: j.Services, Sources: j.Sources,

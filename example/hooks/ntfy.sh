@@ -47,15 +47,15 @@ summary() {
 		fi
 	done
 	if [ -n "${RESTOR_ERROR:-}" ]; then
-		printf '\n%s\n' "$RESTOR_ERROR" | sed 's/; /\n/g'
+		printf '\n%s\n' "$RESTOR_ERROR" | awk '{ gsub(/; /, "\n") } 1'
 	fi
 	if [ -n "${RESTOR_WARNINGS:-}" ]; then
-		printf '\n⚠️ %s\n' "$RESTOR_WARNINGS" | sed 's/; /\n⚠️ /g'
+		printf '\n⚠️ %s\n' "$RESTOR_WARNINGS" | awk '{ gsub(/; /, "\n⚠️ ") } 1'
 	fi
 }
 
 # warnings prints RESTOR_WARNINGS one per line.
-warnings() { printf '%s' "${RESTOR_WARNINGS:-}" | sed 's/; /\n/g'; }
+warnings() { printf '%s' "${RESTOR_WARNINGS:-}" | awk '{ gsub(/; /, "\n") } 1'; }
 
 if [ -z "${RESTOR_JOB:-}" ]; then
 	# The top-level post or on_failure hook: the whole run in one message.
@@ -122,9 +122,13 @@ rank() { case "$1" in info) echo 0 ;; warning) echo 1 ;; *) echo 2 ;; esac }
 [ "$(rank "$level")" -ge "$(rank "${NOTIFY_LEVEL:-info}")" ] || exit 0
 
 set -- -H "Title: $title" -H "Priority: $priority" -H "Tags: restor,$tags"
-[ -n "${NTFY_TOKEN:-}" ] && set -- "$@" -H "Authorization: Bearer $NTFY_TOKEN"
+auth=${NTFY_TOKEN:+"header = \"Authorization: Bearer $NTFY_TOKEN\""}
 
+# The URL and the token go in a curl config file, not in arguments: those show in ps.
 # ntfy keeps 4096 bytes of a message; the end of RESTOR_ERROR matters least.
 printf '%s' "$message" | head -c 4000 |
 	curl --fail --silent --show-error --max-time 10 --retry 3 --output /dev/null \
-		"$@" --data-binary @- "$NTFY_URL"
+		"$@" --data-binary @- -K /dev/fd/3 3<<-CURL
+		url = "$NTFY_URL"
+		$auth
+	CURL

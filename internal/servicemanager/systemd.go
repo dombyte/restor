@@ -3,6 +3,7 @@ package servicemanager
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -50,10 +51,23 @@ func (s *Systemd) LockKeys() []string {
 		prefix = "systemd-user:"
 	}
 	keys := make([]string, 0, len(s.s.Units))
-	for _, u := range slices.Compact(slices.Sorted(slices.Values(s.s.Units))) {
-		keys = append(keys, prefix+u)
+	for _, u := range s.s.Units {
+		keys = append(keys, prefix+fullUnitName(u))
 	}
-	return keys
+	slices.Sort(keys)
+	return slices.Compact(keys)
+}
+
+// fullUnitName appends ".service" to a name without a unit type, as systemctl does, so
+// that both spellings of a unit take the same lock.
+func fullUnitName(unit string) string {
+	switch filepath.Ext(unit) {
+	case ".service", ".socket", ".device", ".mount", ".automount", ".swap", ".target",
+		".path", ".timer", ".slice", ".scope":
+		return unit
+	default:
+		return unit + ".service"
+	}
 }
 
 // Running returns the units among requested (all units when it is empty) that are up
@@ -74,7 +88,25 @@ func (s *Systemd) Running(ctx context.Context, requested []string) ([]string, er
 			up = append(up, u)
 		}
 	}
-	return up, nil
+	if len(up) == len(units) {
+		return up, nil
+	}
+	return up, s.checkExist(ctx, units)
+}
+
+// checkExist fails when systemd does not know one of units: is-active reports it as
+// inactive, so a misspelled name would leave the real unit running during the backup.
+func (s *Systemd) checkExist(ctx context.Context, units []string) error {
+	loads, err := s.show(ctx, "LoadState", units)
+	if err != nil {
+		return fmt.Errorf("servicemanager: load state of %s: %w", unitList(units), err)
+	}
+	for i, load := range loads {
+		if load == "not-found" {
+			return fmt.Errorf("servicemanager: %w: %q", errUnitNotFound, units[i])
+		}
+	}
+	return nil
 }
 
 // All returns a copy of requested, or all units when it is empty, whether up or not. A
@@ -169,23 +201,38 @@ func started(states []string, oneshot []bool) bool {
 	return true
 }
 
-// oneshots reports for each unit whether it is a Type=oneshot unit, from
-// `systemctl show --property=Type <units>` (one "Type=…" block per unit, in order). When
-// the query fails, no unit counts as oneshot: Start then waits for active, as before,
-// and reports a timeout instead of a started unit.
+// oneshots reports for each unit whether it is a Type=oneshot unit. When the query fails,
+// no unit counts as oneshot: Start then waits for active, as before, and reports a
+// timeout instead of a started unit.
 func (s *Systemd) oneshots(ctx context.Context, units []string) []bool {
-	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
-	defer cancel()
 	oneshot := make([]bool, len(units))
-	out, err := s.run(ctx, append([]string{"show", "--property=Type"}, units...)...)
-	blocks := strings.Split(strings.TrimSpace(string(out)), "\n\n")
-	if err != nil || len(blocks) != len(units) {
+	types, err := s.show(ctx, "Type", units)
+	if err != nil {
 		return oneshot
 	}
-	for i, b := range blocks {
-		oneshot[i] = strings.TrimSpace(b) == "Type=oneshot"
+	for i, t := range types {
+		oneshot[i] = t == "oneshot"
 	}
 	return oneshot
+}
+
+// show runs `systemctl show --property=<property> <units>`, which prints one
+// "<property>=…" block per unit, in order, and returns the values.
+func (s *Systemd) show(ctx context.Context, property string, units []string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
+	defer cancel()
+	out, err := s.run(ctx, append([]string{"show", "--property=" + property}, units...)...)
+	if err != nil {
+		return nil, err
+	}
+	blocks := strings.Split(strings.TrimSpace(string(out)), "\n\n")
+	if len(blocks) != len(units) {
+		return nil, fmt.Errorf("%w: %q", errUnexpectedOutput, out)
+	}
+	for i, b := range blocks {
+		blocks[i] = strings.TrimPrefix(strings.TrimSpace(b), property+"=")
+	}
+	return blocks, nil
 }
 
 // states runs `systemctl is-active <units>`, which prints one state per unit in order

@@ -330,19 +330,48 @@ func (m *Manager) stopServices(ctx context.Context, r *jobRun) ([]string, error)
 	return services, nil
 }
 
-// saveState records the services the job is about to stop, so that the next run starts
-// them when this one ends before it does. Without the record the backup still runs.
+// saveState records the services the job is about to stop, next to those an earlier run
+// left stopped, so that the next run starts them when this one ends before it does.
+// Without the record the backup still runs.
 func (m *Manager) saveState(r *jobRun, services []string) {
-	if err := m.d.State.Save(r.Settings.Name, services); err != nil {
+	// An unreadable record was reported by recoverAll; this one replaces it.
+	left, _ := m.d.State.Load(r.Settings.Name) //nolint:errcheck // see above
+	record := slices.Clone(left)
+	for _, s := range services {
+		if !slices.Contains(record, s) {
+			record = append(record, s)
+		}
+	}
+	if err := m.d.State.Save(r.Settings.Name, record); err != nil {
 		r.warn(err, "cannot record the stopped services: if restor is killed before it "+
 			"starts them again, the next run will not")
+	}
+}
+
+// forgetStarted removes started from the record of the job's stopped services, and the
+// record once none is left.
+func (m *Manager) forgetStarted(r *jobRun, started []string) {
+	record, err := m.d.State.Load(r.Settings.Name)
+	left := slices.DeleteFunc(slices.Clone(record), func(s string) bool {
+		return slices.Contains(started, s)
+	})
+	switch {
+	case err != nil:
+	case len(left) > 0:
+		err = m.d.State.Save(r.Settings.Name, left)
+	default:
+		err = m.d.State.Remove(r.Settings.Name)
+	}
+	if err != nil {
+		// The next run starts services that already run: harmless.
+		r.log.Warn().Err(err).Msg("cannot update the record of the stopped services")
 	}
 }
 
 // startServices starts the services stopServices stopped, and fails when they do not run
 // within the start timeout: a service that does not come back needs attention. It uses
 // its own bounded context so that services come back up after the run was cancelled.
-// Once they run, the record of the stopped services is removed.
+// Once they run, they are removed from the record of the stopped services.
 func (m *Manager) startServices(ctx context.Context, r *jobRun, services []string) error {
 	if len(services) == 0 {
 		return nil
@@ -359,10 +388,7 @@ func (m *Manager) startServices(ctx context.Context, r *jobRun, services []strin
 		return fmt.Errorf("%w within %s: %s", ErrNotStarted, timeout,
 			strings.Join(services, ", "))
 	}
-	if err := m.d.State.Remove(r.Settings.Name); err != nil {
-		// The next run starts services that already run: harmless.
-		r.log.Warn().Err(err).Msg("cannot remove the record of the stopped services")
-	}
+	m.forgetStarted(r, services)
 	return nil
 }
 

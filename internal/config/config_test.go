@@ -106,7 +106,7 @@ func TestLoad(t *testing.T) {
 	require.Len(t, plan.Jobs, 4)
 	db, etc, host, web := plan.Jobs[0], plan.Jobs[1], plan.Jobs[2], plan.Jobs[3]
 	assert.Equal(t, Job{
-		Name: "db", Type: TypeDockerCompose, ComposeFile: filepath.Join(dir, "app/compose.yml"),
+		Name: "db", Type: TypeDockerCompose,
 		ComposeFiles: []string{filepath.Join(dir, "app/compose.yml")}, Scope: ScopeSystem,
 		Services: []string{"db"}, Sources: []string{filepath.Join(dir, "data/db")},
 		Stop: true, StopTimeout: 30 * time.Second, StartTimeout: DefaultStartTimeout,
@@ -573,7 +573,7 @@ jobs:
 	assert.Equal(t, TypeDockerCompose, db.Type)
 	assert.Equal(t, []string{"/srv/app/data"}, db.Sources)
 	assert.Equal(t, 10*time.Second, web.StopTimeout)
-	assert.Equal(t, "/srv/app/compose.yml", web.ComposeFile)
+	assert.Equal(t, "/srv/app/compose.yml", web.ComposeFiles[0])
 }
 
 func TestComposeFiles(t *testing.T) {
@@ -730,7 +730,7 @@ jobs:
 	assert.Equal(t, "web", web.Name)
 	assert.Equal(t, []string{"db", "etc"}, web.After, "ordering across files")
 	assert.Equal(t, Keep{Daily: 3}, web.Keep, "anchors within the job file")
-	assert.Equal(t, filepath.Join(dir, "jobs.d/app/compose.yml"), web.ComposeFile,
+	assert.Equal(t, filepath.Join(dir, "jobs.d/app/compose.yml"), web.ComposeFiles[0],
 		"relative to the job file")
 	assert.Equal(t, []string{filepath.Join(dir, "jobs.d/data"), "/abs"}, web.Sources)
 }
@@ -800,4 +800,21 @@ func TestLoad_IncludeDuplicateInOneFile(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalid)
 	assert.Contains(t, err.Error(), "jobs.ab: duplicate job name in "+dup+
 		" (names are case-insensitive)")
+}
+
+// os.Expand drops a "${" without "}" (and "${}") silently, changing the value.
+func TestLoad_MalformedVariable(t *testing.T) {
+	t.Parallel()
+	_, err := load(t, `version: 2
+jobs:
+  web:
+    sources: ["/data/${DIR/db"]
+    exclude: ['a${}b']
+    pre: echo $${literal
+`, nil)
+
+	require.ErrorIs(t, err, ErrInvalid)
+	assert.Contains(t, err.Error(), "jobs.web.sources: unclosed or empty ${ (line 4)")
+	assert.Contains(t, err.Error(), "jobs.web.exclude: unclosed or empty ${ (line 5)")
+	assert.NotContains(t, err.Error(), "jobs.web.pre", "$$ is a literal $")
 }
