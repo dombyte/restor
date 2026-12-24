@@ -207,7 +207,12 @@ func (m *Manager) Abort(ctx context.Context, cause error) {
 	}
 	n := notes{failures: []string{cause.Error()}}
 	n.add(m.recoverAll(ctx))
-	m.runHooks(ctx, m.summarize(commandRun, nil, n))
+	s := m.summarize(commandRun, nil, n)
+	for _, j := range m.jobs { // none was backed up: hooks must not read "maintenance"
+		s.jobs = append(s.jobs, j.Settings.Name)
+		s.failed = append(s.failed, j.Settings.Name)
+	}
+	m.runHooks(ctx, s)
 }
 
 // Maintain removes stale locks, then runs prune and check as mt selects, without any
@@ -361,8 +366,10 @@ func (m *Manager) orphans() notes {
 		if err != nil || len(services) == 0 {
 			continue // unreadable ones were reported above
 		}
-		msg := fmt.Sprintf("%s: stopped services recorded, but no such job (%s); start them "+
-			"and delete %s", name, strings.Join(services, ", "), m.d.State.Path(name))
+		msg := fmt.Sprintf("%s: stopped services (%s) recorded for a job this config does "+
+			"not have: renamed, removed, or a job of another config that may be running "+
+			"now; if it is not, start them and delete %s",
+			name, strings.Join(services, ", "), m.d.State.Path(name))
 		m.d.Log.Warn().Msg(msg)
 		n.warnings = append(n.warnings, msg)
 	}

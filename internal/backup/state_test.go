@@ -176,6 +176,7 @@ func TestManager_AbortRecoversAndReports(t *testing.T) {
 	f.expectStart(svc, true, nil)
 	f.hooks.EXPECT().RunEnv(mock.Anything, mock.MatchedBy(func(env []string) bool {
 		return slices.Contains(env, "RESTOR_STATUS=failed") &&
+			slices.Contains(env, "RESTOR_FAILED_JOBS=web") &&
 			slices.Contains(env, "RESTOR_ERROR="+assert.AnError.Error())
 	}), "/bin/failed").Return(nil, nil).Once()
 	m := f.manager(t, Settings{OnFailure: "/bin/failed"}, job("web", svc))
@@ -217,8 +218,7 @@ func TestManager_WarnsAboutRecordsWithoutJob(t *testing.T) {
 			require.NoError(t, m.Run(context.Background()))
 
 			assert.Equal(t, tt.warns, strings.Contains(strings.Join(env, "\n"),
-				"old: stopped services recorded, but no such job (app); start them and "+
-					"delete /state/old"))
+				"start them and delete /state/old"))
 		})
 	}
 }
