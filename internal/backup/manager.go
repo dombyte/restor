@@ -390,7 +390,7 @@ func (m *Manager) recoverJob(ctx context.Context, j Job) notes {
 	n := notes{warnings: []string{
 		j.Settings.Name + ": " + msg + ": " + strings.Join(services, ", "),
 	}}
-	if err := m.startServices(ctx, r, services); err != nil {
+	if err := m.startRecorded(ctx, r, services); err != nil {
 		err = fmt.Errorf("backup: %s: restart services an earlier run left stopped "+
 			"(to give up, start them by hand and delete %s): %w",
 			j.Settings.Name, m.d.State.Path(j.Settings.Name), err)
@@ -398,6 +398,23 @@ func (m *Manager) recoverJob(ctx context.Context, j Job) notes {
 		n.failures = append(n.failures, err.Error())
 	}
 	return n
+}
+
+// startRecorded starts the services of a record together, else one by one: compose
+// starts none when one name no longer exists, which must not keep the others down.
+func (m *Manager) startRecorded(ctx context.Context, r *jobRun, services []string) error {
+	err := m.startServices(ctx, r, services)
+	if err == nil || len(services) == 1 {
+		return err
+	}
+	var errs []error
+	for _, s := range services {
+		if ctx.Err() != nil {
+			return err
+		}
+		errs = append(errs, m.startServices(ctx, r, []string{s}))
+	}
+	return errors.Join(errs...)
 }
 
 // maintain runs forget for the jobs with a retention policy and a complete snapshot,

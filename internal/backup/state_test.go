@@ -222,3 +222,21 @@ func TestManager_WarnsAboutRecordsWithoutJob(t *testing.T) {
 		})
 	}
 }
+
+// Compose refuses a whole start when one name is unknown: the others must still come up.
+func TestManager_RecoveryStartsTheRestOneByOne(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.state.records["web"] = []string{"gone", "app"}
+	svc := f.services(t, "key")
+	f.expectLock("key")
+	svc.EXPECT().Start(mock.Anything, []string{"gone", "app"}, mock.Anything).
+		Return(false, assert.AnError).Once()
+	svc.EXPECT().Start(mock.Anything, []string{"gone"}, mock.Anything).
+		Return(false, assert.AnError).Once()
+	svc.EXPECT().Start(mock.Anything, []string{"app"}, mock.Anything).Return(true, nil).Once()
+
+	f.manager(t, Settings{}, job("web", svc)).Abort(context.Background(), assert.AnError)
+
+	assert.Equal(t, []string{"gone"}, f.state.get("web"))
+}
