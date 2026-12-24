@@ -97,18 +97,18 @@ func (_e *MockRunner_Expecter) Run(ctx any, name any, args ...any) *MockRunner_R
 }
 
 func (_c *MockRunner_Run_Call) Run(run func(ctx context.Context, name string, args ...string)) *MockRunner_Run_Call {
-	_c.Call.Run(func(args mock.Arguments) {
+	_c.Call.Run(func(args1 mock.Arguments) {
 		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
+		if args1[0] != nil {
+			arg0 = args1[0].(context.Context)
 		}
 		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
+		if args1[1] != nil {
+			arg1 = args1[1].(string)
 		}
 		var arg2 []string
-		variadicArgs := make([]string, len(args)-2)
-		for i, a := range args[2:] {
+		variadicArgs := make([]string, len(args1)-2)
+		for i, a := range args1[2:] {
 			if a != nil {
 				variadicArgs[i] = a.(string)
 			}
